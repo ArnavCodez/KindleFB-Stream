@@ -49,7 +49,10 @@ if [ ! -f "${CLIENT}" ]; then
     exit 1
 fi
 
-chmod +x "${CLIENT}" 2>/dev/null
+# Bypass /mnt/us noexec mount by copying binary to RAM (/tmp)
+cp -f "${CLIENT}" /tmp/fbstream_client
+chmod +x /tmp/fbstream_client
+CLIENT="/tmp/fbstream_client"
 
 # Kill any existing instance
 killall fbstream_client 2>/dev/null

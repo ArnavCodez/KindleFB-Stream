@@ -3,13 +3,13 @@
     {
       "name": "Start FBStream",
       "priority": 1,
-      "action": "launch.sh",
+      "action": "/bin/sh ./launch.sh",
       "params": ""
     },
     {
       "name": "Stop FBStream",
       "priority": 2,
-      "action": "stop.sh",
+      "action": "/bin/sh ./stop.sh",
       "params": ""
     }
   ]

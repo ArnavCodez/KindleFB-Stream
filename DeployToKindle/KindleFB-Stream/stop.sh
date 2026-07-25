@@ -18,6 +18,7 @@ fi
 # Also killall as a safety net
 killall fbstream_client 2>/dev/null
 
+rm -f /tmp/fbstream_client
 sleep 1
 
 # Re-enable screensaver
