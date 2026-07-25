@@ -1,0 +1,441 @@
+"""
+server.py — KindleFB-Stream TCP Server
+
+The brain of the system. Runs on your laptop (or VPS later).
+
+1. Renders the full 800x600 dashboard UI using renderer.py
+2. Diffs the current frame against the previous frame
+3. Sends only the changed pixel patches to the connected Kindle
+4. Receives touch events and resolves them via hitbox.py
+5. Periodically re-renders to update dynamic data (time, etc.)
+
+Usage:
+    python server.py
+    python server.py --port 5555
+    python server.py --port 5555 --data-url http://15.206.68.18:6620/Live_Data/bot_state.json
+
+The server waits for a Kindle to connect, then begins streaming.
+"""
+
+import argparse
+import json
+import socket
+import struct
+import sys
+import threading
+import time
+import traceback
+from datetime import datetime
+
+from renderer import (
+    DashboardRenderer, BotState, Position,
+    diff_frames, WIDTH, HEIGHT
+)
+from hitbox import HitboxManager
+
+# ── Protocol Constants (must match fbstream.h) ────────────────
+CMD_PATCH = 0x01
+CMD_FULL_REFRESH = 0x02
+CMD_FULL_FRAME = 0x03
+CMD_PING = 0xFF
+
+EVT_TAP = 0x01
+EVT_SWIPE = 0x02
+EVT_BATTERY = 0xFE
+EVT_PONG = 0xFF
+
+# ── Server Configuration ─────────────────────────────────────
+DEFAULT_PORT = 5555
+RENDER_INTERVAL = 5.0       # Seconds between re-renders
+PING_INTERVAL = 30.0        # Seconds between keepalive pings
+FULL_REFRESH_EVERY = 100    # Full e-ink flash every N updates
+
+
+class KindleConnection:
+    """Manages a single connected Kindle client."""
+
+    def __init__(self, conn: socket.socket, addr: tuple,
+                 renderer: DashboardRenderer, hitbox_mgr: HitboxManager):
+        self.conn = conn
+        self.addr = addr
+        self.renderer = renderer
+        self.hitbox_mgr = hitbox_mgr
+        self.running = True
+        self.battery_level = -1
+        self.update_count = 0
+        self.prev_frame: bytes = b'\xff' * (WIDTH * HEIGHT)  # Start with white
+
+        # Lock for thread-safe socket writes
+        self.send_lock = threading.Lock()
+
+    def send_cmd(self, data: bytes):
+        """Thread-safe send."""
+        with self.send_lock:
+            try:
+                self.conn.sendall(data)
+            except (BrokenPipeError, ConnectionResetError, OSError) as e:
+                print(f"[TX Error] {e}")
+                self.running = False
+
+    def send_full_frame(self, frame_bytes: bytes):
+        """Send CMD_FULL_FRAME (480,001 bytes)."""
+        header = struct.pack("<B", CMD_FULL_FRAME)
+        self.send_cmd(header + frame_bytes)
+        self.update_count += 1
+        print(f"[TX] Full frame sent ({len(frame_bytes)} bytes)")
+
+    def send_patch(self, x: int, y: int, w: int, h: int, pixels: bytes):
+        """Send CMD_PATCH with dirty rectangle."""
+        header = struct.pack("<BHHHH", CMD_PATCH, x, y, w, h)
+        self.send_cmd(header + pixels)
+
+    def send_full_refresh(self):
+        """Send CMD_FULL_REFRESH (flash the screen)."""
+        self.send_cmd(struct.pack("<B", CMD_FULL_REFRESH))
+        print("[TX] Full refresh triggered (anti-ghosting)")
+
+    def send_ping(self):
+        """Send CMD_PING keepalive."""
+        self.send_cmd(struct.pack("<B", CMD_PING))
+
+    def render_and_stream(self):
+        """
+        Render the current UI state, diff against previous frame,
+        and send patches to the Kindle.
+        """
+        new_frame = self.renderer.render_bytes()
+
+        # Check if we need a periodic full refresh (anti-ghosting)
+        if self.update_count > 0 and self.update_count % FULL_REFRESH_EVERY == 0:
+            self.send_full_frame(new_frame)
+            self.send_full_refresh()
+            self.prev_frame = new_frame
+            return
+
+        # Diff the frames
+        patches = diff_frames(self.prev_frame, new_frame)
+
+        if not patches:
+            return  # Nothing changed
+
+        total_bytes = 0
+        for x, y, w, h, pixels in patches:
+            self.send_patch(x, y, w, h, pixels)
+            total_bytes += len(pixels)
+            self.update_count += 1
+
+        self.prev_frame = new_frame
+        print(f"[TX] {len(patches)} patch(es), {total_bytes} bytes total")
+
+    def handle_events(self):
+        """
+        Listen for events from the Kindle (touch, battery, pong).
+        Runs in a separate thread.
+        """
+        while self.running:
+            try:
+                # Read event type (1 byte)
+                data = self.conn.recv(1)
+                if not data:
+                    print("[RX] Connection closed")
+                    self.running = False
+                    break
+
+                evt_type = data[0]
+
+                if evt_type == EVT_TAP:
+                    # Read x(2) + y(2) = 4 bytes
+                    payload = self._recv_exact(4)
+                    if payload is None:
+                        break
+                    x, y = struct.unpack("<HH", payload)
+                    print(f"[RX] TAP at ({x}, {y})")
+                    self.hitbox_mgr.resolve(x, y)
+
+                elif evt_type == EVT_SWIPE:
+                    payload = self._recv_exact(8)
+                    if payload is None:
+                        break
+                    x1, y1, x2, y2 = struct.unpack("<HHHH", payload)
+                    direction = self.hitbox_mgr.resolve_swipe(x1, y1, x2, y2)
+                    print(f"[RX] SWIPE {direction}: ({x1},{y1}) → ({x2},{y2})")
+                    self._handle_swipe(direction)
+
+                elif evt_type == EVT_BATTERY:
+                    payload = self._recv_exact(1)
+                    if payload is None:
+                        break
+                    self.battery_level = payload[0]
+                    self.renderer.state.battery = self.battery_level
+                    print(f"[RX] Battery: {self.battery_level}%")
+
+                elif evt_type == EVT_PONG:
+                    pass  # Keepalive acknowledged
+
+                else:
+                    print(f"[RX] Unknown event: 0x{evt_type:02X}")
+
+            except (ConnectionResetError, OSError) as e:
+                print(f"[RX Error] {e}")
+                self.running = False
+                break
+
+    def _recv_exact(self, n: int) -> bytes | None:
+        """Receive exactly n bytes."""
+        data = b""
+        while len(data) < n:
+            chunk = self.conn.recv(n - len(data))
+            if not chunk:
+                self.running = False
+                return None
+            data += chunk
+        return data
+
+    def _handle_swipe(self, direction: str):
+        """Handle page navigation via swipe."""
+        if direction == "left":
+            self.renderer.current_page = min(3, self.renderer.current_page + 1)
+            self._rebuild_hitboxes()
+            print(f"[NAV] Switched to page {self.renderer.current_page}")
+        elif direction == "right":
+            self.renderer.current_page = max(0, self.renderer.current_page - 1)
+            self._rebuild_hitboxes()
+            print(f"[NAV] Switched to page {self.renderer.current_page}")
+
+    def _rebuild_hitboxes(self):
+        """Rebuild hitbox map after page change."""
+        self.hitbox_mgr.clear()
+        _register_hitboxes(self.hitbox_mgr, self.renderer)
+
+    def run(self):
+        """Main connection loop."""
+        print(f"\n{'='*50}")
+        print(f"Kindle connected from {self.addr}")
+        print(f"{'='*50}\n")
+
+        # Register hitboxes for initial page
+        _register_hitboxes(self.hitbox_mgr, self.renderer)
+
+        # Start event listener thread
+        evt_thread = threading.Thread(target=self.handle_events, daemon=True)
+        evt_thread.start()
+
+        # Send initial full frame
+        initial_frame = self.renderer.render_bytes()
+        self.send_full_frame(initial_frame)
+        self.prev_frame = initial_frame
+
+        # Main render loop
+        last_ping = time.time()
+
+        while self.running:
+            try:
+                self.render_and_stream()
+
+                # Periodic ping
+                if time.time() - last_ping > PING_INTERVAL:
+                    self.send_ping()
+                    last_ping = time.time()
+
+                time.sleep(RENDER_INTERVAL)
+
+            except KeyboardInterrupt:
+                print("\n[Server] Interrupted")
+                self.running = False
+            except Exception as e:
+                print(f"[Error] {e}")
+                traceback.print_exc()
+                self.running = False
+
+        self.conn.close()
+        print(f"[Server] Kindle {self.addr} disconnected")
+
+
+# ── Hitbox Registration ───────────────────────────────────────
+
+def _register_hitboxes(hm: HitboxManager, renderer: DashboardRenderer):
+    """Register hitboxes for the current page's interactive elements."""
+    hm.clear()
+
+    # Navigation bar buttons (always present)
+    nav_y = HEIGHT - 55
+    btn_w = WIDTH // 4
+
+    def make_nav_handler(page_idx):
+        def handler(name, x, y):
+            renderer.current_page = page_idx
+            hm.clear()
+            _register_hitboxes(hm, renderer)
+            print(f"[NAV] Tapped {name} → page {page_idx}")
+        return handler
+
+    labels = ["nav_overview", "nav_markets", "nav_helm", "nav_tasks"]
+    for i, name in enumerate(labels):
+        hm.register(name, i * btn_w, nav_y, btn_w, 55, make_nav_handler(i))
+
+    # Page-specific hitboxes
+    if renderer.current_page == 2:
+        # HELM page: SQR OFF buttons
+        for idx in range(len(renderer.state.positions)):
+            row_y = 108 + 30 + idx * 40 + 8  # Approximate
+            hm.register(f"sqroff_{idx}", 690, row_y, 70, 24,
+                       lambda name, x, y: print(f"[ACTION] {name} triggered!"))
+
+
+# ── Data Loading ──────────────────────────────────────────────
+
+def load_bot_state_from_json(state: BotState, data: dict):
+    """Populate BotState from bot_state.json structure."""
+    state.nifty_ltp = data.get("nifty_ltp", 0.0)
+    state.session_pnl = data.get("session_pnl", 0.0)
+    state.unrealized_pnl = data.get("unrealized_pnl", 0.0)
+
+    st = data.get("supertrend", {})
+    state.supertrend_dir = st.get("direction", "—")
+    state.supertrend_val = st.get("value", 0.0)
+    state.last_update = data.get("last_update", "")
+
+    state.positions = []
+    for key, pos_data in data.get("current_positions", {}).items():
+        state.positions.append(Position(
+            leg=key,
+            symbol=pos_data.get("symbol", ""),
+            qty=pos_data.get("qty", 0),
+            entry=pos_data.get("entry_price", 0.0),
+            ltp=pos_data.get("ltp", 0.0),
+            pnl=pos_data.get("pnl", 0.0),
+        ))
+
+
+def load_demo_data(state: BotState):
+    """Load hardcoded demo data matching the original HTML mockup."""
+    state.nifty_ltp = 23767.45
+    state.nifty_change = 112.30
+    state.nifty_change_pct = 0.47
+    state.session_pnl = 22980.73
+    state.unrealized_pnl = 5369.0
+    state.supertrend_dir = "BULLISH"
+    state.supertrend_val = 23708.04
+    state.last_update = "10:36:25"
+    state.battery = 82
+    state.wifi_ok = True
+    state.weather_temp = "31°C"
+    state.weather_city = "Patiala"
+    state.weather_aqi = "AQI 42"
+
+    state.positions = [
+        Position("Main", "NIFTY28JUL2623700PE", 130, 115.00, 72.15, 5570.50),
+        Position("Hedge", "NIFTY28JUL2622950PE", 130, 6.00, 4.45, -201.50),
+    ]
+
+    state.tasks = [
+        ("Verify ESP32 charging relay thresholds (20% - 80%)", False),
+        ("Review HELM VPS logs for weekend roll-over logic", False),
+        ("Calculate weekly options theta decay for NIFTY", True),
+        ("Compile ARM C++ binary (fbstream_client) for Kindle", True),
+    ]
+
+
+# ── Data Fetching Thread ─────────────────────────────────────
+
+def data_fetch_loop(state: BotState, data_url: str | None, interval: float = 10.0):
+    """
+    Periodically fetch fresh data from the VPS endpoint.
+    If no URL is provided, demo data is used.
+    """
+    if not data_url:
+        load_demo_data(state)
+        return  # Demo mode, no loop needed
+
+    import urllib.request
+
+    while True:
+        try:
+            req = urllib.request.Request(data_url, headers={"User-Agent": "KindleFB-Stream/0.1"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read().decode())
+                load_bot_state_from_json(state, data)
+                print(f"[Data] Updated from VPS ({len(data)} keys)")
+        except Exception as e:
+            print(f"[Data] Fetch error: {e}")
+
+        time.sleep(interval)
+
+
+# ── Main ──────────────────────────────────────────────────────
+
+def main():
+    parser = argparse.ArgumentParser(description="KindleFB-Stream Server")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT,
+                        help=f"TCP port to listen on (default: {DEFAULT_PORT})")
+    parser.add_argument("--data-url", type=str, default=None,
+                        help="URL to fetch bot_state.json from (default: demo data)")
+    parser.add_argument("--interval", type=float, default=RENDER_INTERVAL,
+                        help=f"Render interval in seconds (default: {RENDER_INTERVAL})")
+    args = parser.parse_args()
+
+    print(r"""
+  _  ___           _ _      _____ ____        ____  _
+ | |/ (_)_ __   __| | | ___|  ___| __ )      / ___|| |_ _ __ ___  __ _ _ __ ___
+ | ' /| | '_ \ / _` | |/ _ \ |_  |  _ \ ____\___ \| __| '__/ _ \/ _` | '_ ` _ \
+ | . \| | | | | (_| | |  __/  _| | |_) |_____|__) | |_| | |  __/ (_| | | | | | |
+ |_|\_\_|_| |_|\__,_|_|\___|_|   |____/     |____/ \__|_|  \___|\__,_|_| |_| |_|
+    """)
+
+    print(f"Server starting on port {args.port}")
+    if args.data_url:
+        print(f"Data source: {args.data_url}")
+    else:
+        print("Data source: DEMO MODE (hardcoded)")
+    print(f"Render interval: {args.interval}s")
+    print()
+
+    # Initialize renderer
+    renderer = DashboardRenderer()
+    hitbox_mgr = HitboxManager()
+
+    # Load initial data
+    if args.data_url:
+        # Start data fetch thread
+        fetch_thread = threading.Thread(
+            target=data_fetch_loop,
+            args=(renderer.state, args.data_url, args.interval),
+            daemon=True
+        )
+        fetch_thread.start()
+    else:
+        load_demo_data(renderer.state)
+
+    # Set up TCP server
+    server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+    try:
+        server_sock.bind(("0.0.0.0", args.port))
+    except OSError as e:
+        print(f"Failed to bind port {args.port}: {e}")
+        sys.exit(1)
+
+    server_sock.listen(1)
+    print(f"Waiting for Kindle to connect on port {args.port}...")
+
+    try:
+        while True:
+            conn, addr = server_sock.accept()
+
+            # Disable Nagle for low latency
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+            client = KindleConnection(conn, addr, renderer, hitbox_mgr)
+            client.run()
+
+            print("\nWaiting for next connection...")
+
+    except KeyboardInterrupt:
+        print("\n[Server] Shutting down")
+    finally:
+        server_sock.close()
+
+
+if __name__ == "__main__":
+    main()
