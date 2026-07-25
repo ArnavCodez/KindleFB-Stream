@@ -627,9 +627,6 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    /* Clear screen to white */
-    fb_clear(0xFF);
-
     /* Find and open touch device */
     g_touch_fd = touch_find_device();
     if (g_touch_fd < 0) {
@@ -637,11 +634,14 @@ int main(int argc, char *argv[]) {
     }
 
     /* Connect to host */
+    printf("Connecting to %s:%d...\n", argv[1], port);
+    
     g_sock_fd = net_connect(host_ip, port);
     if (g_sock_fd < 0) {
         LOG("FATAL: Cannot connect to host");
         return 1;
     }
+    printf("Connected!\n");
 
     /* Send initial battery level */
     battery_send_level(g_sock_fd);
