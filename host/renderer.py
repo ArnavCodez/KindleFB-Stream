@@ -167,7 +167,13 @@ class DashboardRenderer:
 
     def render_bytes(self) -> bytes:
         """Render and return raw 8-bit grayscale bytes (480,000 bytes)."""
-        return self.render().tobytes()
+        img = self.render()
+        try:
+            # Save PNG for the web dashboard
+            img.save("dashboard.png")
+        except Exception as e:
+            print(f"Failed to save dashboard.png: {e}")
+        return img.tobytes()
 
     # ── Header ────────────────────────────────────────────────
 

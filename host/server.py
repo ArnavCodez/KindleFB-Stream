@@ -26,6 +26,7 @@ import threading
 import time
 import traceback
 from datetime import datetime
+from http.server import SimpleHTTPRequestHandler, HTTPServer
 
 from renderer import (
     DashboardRenderer, BotState, Position,
@@ -37,6 +38,7 @@ from hitbox import HitboxManager
 CMD_PATCH = 0x01
 CMD_FULL_REFRESH = 0x02
 CMD_FULL_FRAME = 0x03
+CMD_REBOOT = 0x04
 CMD_PING = 0xFF
 
 EVT_TAP = 0x01
@@ -50,6 +52,70 @@ RENDER_INTERVAL = 5.0       # Seconds between re-renders
 PING_INTERVAL = 30.0        # Seconds between keepalive pings
 FULL_REFRESH_EVERY = 100    # Full e-ink flash every N updates
 
+REBOOT_REQUESTED = False
+
+GLOBAL_RENDERER = None
+GLOBAL_HITBOX_MGR = None
+GLOBAL_RENDER_EVENT = None
+
+class DashboardHandler(SimpleHTTPRequestHandler):
+    def do_POST(self):
+        if self.path == '/reboot':
+            global REBOOT_REQUESTED
+            REBOOT_REQUESTED = True
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"Rebooting Kindle...")
+            return
+            
+        if self.path == '/tap':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                x = int(data.get('x', 0))
+                y = int(data.get('y', 0))
+                print(f"[Web] TAP at ({x}, {y})")
+                if GLOBAL_HITBOX_MGR:
+                    GLOBAL_HITBOX_MGR.resolve(x, y)
+                if GLOBAL_RENDER_EVENT:
+                    GLOBAL_RENDER_EVENT.set()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"OK")
+            except Exception as e:
+                print(f"Web tap error: {e}")
+            return
+            
+        if self.path == '/add_task':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                task_text = data.get('task', '').strip()
+                if task_text and GLOBAL_RENDERER:
+                    GLOBAL_RENDERER.state.tasks.append(task_text)
+                    print(f"[Web] Added task: {task_text}")
+                if GLOBAL_RENDER_EVENT:
+                    GLOBAL_RENDER_EVENT.set()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"OK")
+            except Exception as e:
+                print(f"Web task error: {e}")
+            return
+            
+        self.send_response(404)
+        self.end_headers()
+
+class ReusableHTTPServer(HTTPServer):
+    allow_reuse_address = True
+
+def start_dashboard_server():
+    try:
+        httpd = ReusableHTTPServer(('', 8080), DashboardHandler)
+        httpd.serve_forever()
+    except Exception as e:
+        print(f"Dashboard server failed: {e}")
+
 
 class KindleConnection:
     """Manages a single connected Kindle client."""
@@ -61,9 +127,11 @@ class KindleConnection:
         self.renderer = renderer
         self.hitbox_mgr = hitbox_mgr
         self.running = True
+        self.running = True
         self.battery_level = -1
         self.update_count = 0
         self.prev_frame: bytes = b'\xff' * (WIDTH * HEIGHT)  # Start with white
+        self.render_event = GLOBAL_RENDER_EVENT if GLOBAL_RENDER_EVENT else threading.Event()
 
         # Lock for thread-safe socket writes
         self.send_lock = threading.Lock()
@@ -151,6 +219,7 @@ class KindleConnection:
                     x, y = struct.unpack("<HH", payload)
                     print(f"[RX] TAP at ({x}, {y})")
                     self.hitbox_mgr.resolve(x, y)
+                    self.render_event.set()
 
                 elif evt_type == EVT_SWIPE:
                     payload = self._recv_exact(8)
@@ -158,8 +227,9 @@ class KindleConnection:
                         break
                     x1, y1, x2, y2 = struct.unpack("<HHHH", payload)
                     direction = self.hitbox_mgr.resolve_swipe(x1, y1, x2, y2)
-                    print(f"[RX] SWIPE {direction}: ({x1},{y1}) → ({x2},{y2})")
-                    self._handle_swipe(direction)
+                    if direction:
+                        self._handle_swipe(direction)
+                        self.render_event.set()
 
                 elif evt_type == EVT_BATTERY:
                     payload = self._recv_exact(1)
@@ -228,16 +298,26 @@ class KindleConnection:
         # Main render loop
         last_ping = time.time()
 
+        global REBOOT_REQUESTED
         while self.running:
             try:
+                if REBOOT_REQUESTED:
+                    print("[Server] Sending REBOOT command to Kindle...")
+                    with self.send_lock:
+                        self.conn.sendall(bytes([CMD_REBOOT]))
+                    REBOOT_REQUESTED = False
+                    self.running = False
+                    break
+
                 self.render_and_stream()
+                self.render_event.clear()
 
                 # Periodic ping
                 if time.time() - last_ping > PING_INTERVAL:
                     self.send_ping()
                     last_ping = time.time()
 
-                time.sleep(RENDER_INTERVAL)
+                self.render_event.wait(timeout=RENDER_INTERVAL)
 
             except KeyboardInterrupt:
                 print("\n[Server] Interrupted")
@@ -390,21 +470,25 @@ def main():
     print(f"Render interval: {args.interval}s")
     print()
 
-    # Initialize renderer
-    renderer = DashboardRenderer()
-    hitbox_mgr = HitboxManager()
+    global GLOBAL_RENDERER, GLOBAL_HITBOX_MGR, GLOBAL_RENDER_EVENT
+    GLOBAL_RENDERER = DashboardRenderer()
+    GLOBAL_HITBOX_MGR = HitboxManager()
+    GLOBAL_RENDER_EVENT = threading.Event()
 
     # Load initial data
     if args.data_url:
         # Start data fetch thread
         fetch_thread = threading.Thread(
             target=data_fetch_loop,
-            args=(renderer.state, args.data_url, args.interval),
+            args=(GLOBAL_RENDERER.state, args.data_url, args.interval),
             daemon=True
         )
         fetch_thread.start()
     else:
-        load_demo_data(renderer.state)
+        load_demo_data(GLOBAL_RENDERER.state)
+
+    # Start the integrated dashboard HTTP server on port 8080
+    threading.Thread(target=start_dashboard_server, daemon=True).start()
 
     # Set up TCP server
     server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -426,7 +510,7 @@ def main():
             # Disable Nagle for low latency
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
-            client = KindleConnection(conn, addr, renderer, hitbox_mgr)
+            client = KindleConnection(conn, addr, GLOBAL_RENDERER, GLOBAL_HITBOX_MGR)
             client.run()
 
             print("\nWaiting for next connection...")

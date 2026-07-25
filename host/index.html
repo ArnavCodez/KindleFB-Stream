@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>KindleFB-Stream Sync Dashboard</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #111;
+            color: #eee;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 {
+            margin-top: 0;
+            font-weight: 300;
+        }
+        .container {
+            border: 4px solid #333;
+            border-radius: 8px;
+            overflow: hidden;
+            background-color: #fff;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            /* Maintain 800x600 aspect ratio */
+            width: 800px;
+            height: 600px;
+            position: relative;
+        }
+        img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            image-rendering: pixelated;
+        }
+        .status {
+            margin-top: 20px;
+            color: #888;
+            font-size: 0.9em;
+            display: flex;
+            justify-content: space-between;
+            width: 800px;
+            align-items: center;
+        }
+        button {
+            background-color: #d32f2f;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        button:hover {
+            background-color: #b71c1c;
+        }
+        /* Add a scanline effect to make it look cool */
+        .container::after {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 2;
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none;
+        }
+    </style>
+    <script>
+        // Auto-refresh the image every 1 second by appending a cache-busting timestamp
+        setInterval(() => {
+            const img = document.getElementById('kindle-screen');
+            img.src = 'dashboard.png?t=' + new Date().getTime();
+        }, 1000);
+
+        function rebootKindle() {
+            if(confirm('Are you sure you want to reboot the Kindle?')) {
+                fetch('/reboot', { method: 'POST' })
+                    .then(r => alert('Reboot command sent!'))
+                    .catch(e => alert('Error sending reboot command.'));
+            }
+        }
+
+        function handleImgClick(e) {
+            const img = document.getElementById('kindle-screen');
+            const rect = img.getBoundingClientRect();
+            // Calculate natural coordinates based on 800x600 logical resolution
+            const scaleX = 800 / rect.width;
+            const scaleY = 600 / rect.height;
+            const x = Math.round((e.clientX - rect.left) * scaleX);
+            const y = Math.round((e.clientY - rect.top) * scaleY);
+            
+            fetch('/tap', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ x: x, y: y })
+            }).catch(err => console.error(err));
+        }
+
+        function addTask(e) {
+            e.preventDefault();
+            const input = document.getElementById('new-task');
+            const task = input.value;
+            if(!task) return;
+            
+            fetch('/add_task', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ task: task })
+            }).then(() => {
+                input.value = '';
+            }).catch(err => console.error(err));
+        }
+    </script>
+</head>
+<body>
+    <h1>Kindle Live Sync & Control Panel</h1>
+    
+    <div style="display: flex; justify-content: space-between; width: 800px; margin-bottom: 15px;">
+        <form onsubmit="addTask(event)" style="display: flex; gap: 10px; flex-grow: 1; margin-right: 20px;">
+            <input type="text" id="new-task" placeholder="Add a new task..." style="flex-grow: 1; padding: 8px; border-radius: 4px; border: 1px solid #555; background: #222; color: #fff;">
+            <button type="submit" style="background-color: #2196F3;">Add Task</button>
+        </form>
+    </div>
+
+    <div class="container" style="cursor: crosshair;">
+        <img id="kindle-screen" src="dashboard.png" alt="Waiting for render..." onclick="handleImgClick(event)" />
+    </div>
+    <div class="status">
+        <span>Live mirroring from KindleFB-Stream Server &middot; Refreshing 1Hz</span>
+        <button onclick="rebootKindle()">Restart Kindle</button>
+    </div>
+</body>
+</html>

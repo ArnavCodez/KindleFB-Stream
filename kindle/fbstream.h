@@ -13,8 +13,10 @@
 #include <stdint.h>
 
 /* ── Screen Constants ─────────────────────────────────────── */
-#define FB_WIDTH        800
-#define FB_HEIGHT       600
+#define FB_WIDTH        600     /* Physical Kindle width in portrait */
+#define FB_HEIGHT       800     /* Physical Kindle height in portrait */
+#define SERVER_WIDTH    800     /* Server logical width */
+#define SERVER_HEIGHT   600     /* Server logical height */
 #define FB_BPP          1       /* 8-bit grayscale = 1 byte/pixel */
 #define FB_SIZE         (FB_WIDTH * FB_HEIGHT * FB_BPP)  /* 480,000 bytes */
 
@@ -26,6 +28,7 @@
 #define CMD_PATCH           0x01    /* Partial pixel update */
 #define CMD_FULL_REFRESH    0x02    /* Trigger full e-ink flash (no payload) */
 #define CMD_FULL_FRAME      0x03    /* Full 800x600 frame replacement */
+#define CMD_REBOOT          0x04    /* Reboot the Kindle */
 #define CMD_PING            0xFF    /* Keepalive ping */
 
 /*

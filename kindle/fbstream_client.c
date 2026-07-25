@@ -225,21 +225,34 @@ static void fb_write_patch(uint16_t x, uint16_t y,
                             const uint8_t *pixels) {
     if (!g_fb_mem) return;
 
-    /* Bounds check */
-    if (x + w > FB_WIDTH || y + h > FB_HEIGHT) {
-        LOG("Patch out of bounds: (%u,%u) %ux%u", x, y, w, h);
-        return;
+    /* Rotate 800x600 server coordinates to 600x800 Kindle coordinates */
+    /* 90 degrees clockwise: fb_x = 599 - sY; fb_y = sX; */
+    for (int rY = 0; rY < h; rY++) {
+        for (int rX = 0; rX < w; rX++) {
+            int sX = x + rX;
+            int sY = y + rY;
+            int fb_x = (FB_WIDTH - 1) - sY;
+            int fb_y = sX;
+            
+            if (fb_x >= 0 && fb_x < FB_WIDTH && fb_y >= 0 && fb_y < FB_HEIGHT) {
+                g_fb_mem[(uint32_t)fb_y * g_fb_stride + fb_x] = pixels[rY * w + rX];
+            }
+        }
     }
 
-    /* Copy row by row (stride may differ from width) */
-    for (uint16_t row = 0; row < h; row++) {
-        uint8_t *dst = g_fb_mem + (uint32_t)(y + row) * g_fb_stride + x;
-        const uint8_t *src = pixels + (uint32_t)row * w;
-        memcpy(dst, src, w);
-    }
-
-    /* Trigger partial refresh for this region */
-    fb_refresh_region(x, y, w, h, 0);
+    /* Trigger partial refresh for the rotated region */
+    int fb_min_x = (FB_WIDTH - 1) - (y + h - 1);
+    int fb_min_y = x;
+    int fb_max_x = (FB_WIDTH - 1) - y;
+    int fb_max_y = x + w - 1;
+    
+    // Ensure bounds are safe
+    if (fb_min_x < 0) fb_min_x = 0;
+    if (fb_min_y < 0) fb_min_y = 0;
+    int fb_w = fb_max_x - fb_min_x + 1;
+    int fb_h = fb_max_y - fb_min_y + 1;
+    
+    fb_refresh_region(fb_min_x, fb_min_y, fb_w, fb_h, 0);
 }
 
 /* ── Framebuffer: Write a full frame ──────────────────────── */
@@ -247,11 +260,25 @@ static void fb_write_patch(uint16_t x, uint16_t y,
 static void fb_write_full_frame(const uint8_t *pixels) {
     if (!g_fb_mem) return;
 
-    /* Copy row by row respecting stride */
-    for (int row = 0; row < FB_HEIGHT; row++) {
-        uint8_t *dst = g_fb_mem + (uint32_t)row * g_fb_stride;
-        const uint8_t *src = pixels + (uint32_t)row * FB_WIDTH;
-        memcpy(dst, src, FB_WIDTH);
+    static int first_frame = 1;
+    if (first_frame) {
+        first_frame = 0;
+        /* Flash the screen to pure white to clear KUAL ghosting */
+        memset(g_fb_mem, 0xFF, FB_SIZE);
+        fb_refresh_region(0, 0, FB_WIDTH, FB_HEIGHT, 1);
+        struct timespec ts = {0, 300000000}; /* 300ms */
+        nanosleep(&ts, NULL);
+    }
+
+    /* Rotate SERVER_WIDTH x SERVER_HEIGHT (server) into FB_WIDTH x FB_HEIGHT (framebuffer) */
+    for (int sY = 0; sY < SERVER_HEIGHT; sY++) {
+        for (int sX = 0; sX < SERVER_WIDTH; sX++) {
+            int fb_x = (FB_WIDTH - 1) - sY;
+            int fb_y = sX;
+            if (fb_x >= 0 && fb_x < FB_WIDTH && fb_y >= 0 && fb_y < FB_HEIGHT) {
+                g_fb_mem[(uint32_t)fb_y * g_fb_stride + fb_x] = pixels[sY * SERVER_WIDTH + sX];
+            }
+        }
     }
 
     /* Full screen refresh to clear any ghosting */
@@ -300,6 +327,7 @@ static int touch_find_device(void) {
             if (absbits[bit / (sizeof(unsigned long) * 8)] &
                 (1UL << (bit % (sizeof(unsigned long) * 8)))) {
                 LOG("Found touch device: %s", path);
+                ioctl(fd, EVIOCGRAB, (void *)1);
                 closedir(dir);
                 return fd;
             }
@@ -309,6 +337,7 @@ static int touch_find_device(void) {
             if (absbits[bit / (sizeof(unsigned long) * 8)] &
                 (1UL << (bit % (sizeof(unsigned long) * 8)))) {
                 LOG("Found touch device (single-touch): %s", path);
+                ioctl(fd, EVIOCGRAB, (void *)1);
                 closedir(dir);
                 return fd;
             }
@@ -324,7 +353,11 @@ static int touch_find_device(void) {
 
 /* ── Touch: Send a tap event to the host ──────────────────── */
 
-static void touch_send_tap(int sock_fd, uint16_t x, uint16_t y) {
+static void touch_send_tap(int sock_fd, uint16_t fb_x, uint16_t fb_y) {
+    /* Rotate Kindle 600x800 coordinates back to server 800x600 coordinates */
+    uint16_t sX = fb_y;
+    uint16_t sY = 599 - fb_x;
+
     /* Debounce check */
     long long now = now_ms();
     long long last = (long long)g_last_tap_time.tv_sec * 1000 +
@@ -336,33 +369,39 @@ static void touch_send_tap(int sock_fd, uint16_t x, uint16_t y) {
 
     uint8_t buf[5];
     buf[0] = EVT_TAP;
-    buf[1] = x & 0xFF;
-    buf[2] = (x >> 8) & 0xFF;
-    buf[3] = y & 0xFF;
-    buf[4] = (y >> 8) & 0xFF;
+    buf[1] = sX & 0xFF;
+    buf[2] = (sX >> 8) & 0xFF;
+    buf[3] = sY & 0xFF;
+    buf[4] = (sY >> 8) & 0xFF;
 
     send_exact(sock_fd, buf, sizeof(buf));
-    LOG("TAP sent: (%u, %u)", x, y);
+    LOG("TAP sent: (%u, %u)", sX, sY);
 }
 
 /* ── Touch: Send a swipe event to the host ────────────────── */
 
 static void touch_send_swipe(int sock_fd,
-                              uint16_t x1, uint16_t y1,
-                              uint16_t x2, uint16_t y2) {
+                              uint16_t fb_x1, uint16_t fb_y1,
+                              uint16_t fb_x2, uint16_t fb_y2) {
+    /* Rotate Kindle coordinates back to server coordinates */
+    uint16_t sX1 = fb_y1;
+    uint16_t sY1 = 599 - fb_x1;
+    uint16_t sX2 = fb_y2;
+    uint16_t sY2 = 599 - fb_x2;
+
     uint8_t buf[9];
     buf[0] = EVT_SWIPE;
-    buf[1] = x1 & 0xFF;
-    buf[2] = (x1 >> 8) & 0xFF;
-    buf[3] = y1 & 0xFF;
-    buf[4] = (y1 >> 8) & 0xFF;
-    buf[5] = x2 & 0xFF;
-    buf[6] = (x2 >> 8) & 0xFF;
-    buf[7] = y2 & 0xFF;
-    buf[8] = (y2 >> 8) & 0xFF;
+    buf[1] = sX1 & 0xFF;
+    buf[2] = (sX1 >> 8) & 0xFF;
+    buf[3] = sY1 & 0xFF;
+    buf[4] = (sY1 >> 8) & 0xFF;
+    buf[5] = sX2 & 0xFF;
+    buf[6] = (sX2 >> 8) & 0xFF;
+    buf[7] = sY2 & 0xFF;
+    buf[8] = (sY2 >> 8) & 0xFF;
 
     send_exact(sock_fd, buf, sizeof(buf));
-    LOG("SWIPE sent: (%u,%u) → (%u,%u)", x1, y1, x2, y2);
+    LOG("SWIPE sent: (%u,%u) → (%u,%u)", sX1, sY1, sX2, sY2);
 }
 
 /* ── Touch: Process a single input_event ──────────────────── */
@@ -534,6 +573,12 @@ static int process_command(int sock_fd) {
         uint8_t pong = EVT_PONG;
         send_exact(sock_fd, &pong, 1);
         break;
+    }
+
+    case CMD_REBOOT: {
+        LOG("Reboot command received from host! Rebooting Kindle...");
+        system("reboot");
+        return -1; // Force exit
     }
 
     default:
