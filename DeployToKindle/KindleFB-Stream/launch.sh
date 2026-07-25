@@ -21,31 +21,9 @@ eips -c
 eips -c
 sleep 1
 
-# Create logs directory if missing
-mkdir -p "${LOGDIR}"
-
-# Read server IP from config file
-if [ ! -f "${CONFFILE}" ]; then
-    # Write a default config if none exists
-    echo "# KindleFB-Stream Server Configuration" > "${CONFFILE}"
-    echo "# Edit this file with the IP of your laptop/VPS" >> "${CONFFILE}"
-    echo "SERVER_IP=192.168.1.100" >> "${CONFFILE}"
-    echo "SERVER_PORT=5555" >> "${CONFFILE}"
-
-    # Show instructions on screen
-    eips 2 3 "KindleFB-Stream"
-    eips 2 5 "No server configured yet."
-    eips 2 7 "Edit: ${CONFFILE}"
-    eips 2 9 "Set SERVER_IP to your laptop IP"
-    eips 2 11 "Then relaunch from KUAL."
-    
-    sleep 5
-    start lab126_gui
-    exit 0
-fi
-
-# Source the config
-. "${CONFFILE}"
+# Hardcoded Server Configuration
+SERVER_IP="3.110.48.107"
+SERVER_PORT="5555"
 
 # Default port if not set
 SERVER_PORT="${SERVER_PORT:-5555}"
@@ -76,15 +54,48 @@ lipc-set-prop com.lab126.wifid enable 1 2>/dev/null
 # Prevent screensaver
 lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
 
+
+
 # Show connecting message
 eips 2 4 "KindleFB-Stream v0.0.1"
 eips 2 6 "Connecting to ${SERVER_IP}:${SERVER_PORT}..."
 sleep 1
 
-# Launch the client in the background
+# Launch the client in the background so we can monitor it
+> "${LOGDIR}/client.log"  # Clear previous log
 "${CLIENT}" "${SERVER_IP}" "${SERVER_PORT}" >> "${LOGDIR}/client.log" 2>&1 &
+CLIENT_PID=$!
 
-# Store the PID so stop.sh can kill it
-echo $! > "${BASEDIR}/client.pid"
+CONNECTED=0
+# 5-second timeout loop with progress bar
+for i in 1 2 3 4 5; do
+    if ! kill -0 $CLIENT_PID 2>/dev/null; then
+        break # Client crashed or exited
+    fi
+    if grep -q "Connected!" "${LOGDIR}/client.log"; then
+        CONNECTED=1
+        break # Connected successfully!
+    fi
+    
+    # Draw a simple progress bar using eips
+    BAR=$(printf "%${i}s" | tr ' ' '#')
+    eips 2 8 "Loading: [${BAR}]"
+    sleep 1
+done
 
+if [ $CONNECTED -eq 1 ]; then
+    # It connected! Now just wait for it to finish (e.g. if server closes)
+    wait $CLIENT_PID
+else
+    # Failed to connect within 5 seconds
+    kill $CLIENT_PID 2>/dev/null
+    eips -c
+    eips 2 4 "Connection Timeout!"
+    eips 2 6 "Could not reach ${SERVER_IP}"
+    eips 2 8 "Returning to home in 3s..."
+    sleep 3
+fi
+
+# Cleanup and restart the Kindle UI
+start lab126_gui
 exit 0

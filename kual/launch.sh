@@ -81,10 +81,15 @@ eips 2 4 "KindleFB-Stream v0.0.1"
 eips 2 6 "Connecting to ${SERVER_IP}:${SERVER_PORT}..."
 sleep 1
 
-# Launch the client in the background
-"${CLIENT}" "${SERVER_IP}" "${SERVER_PORT}" >> "${LOGDIR}/client.log" 2>&1 &
+# Launch the client (blocking)
+"${CLIENT}" "${SERVER_IP}" "${SERVER_PORT}" >> "${LOGDIR}/client.log" 2>&1
 
-# Store the PID so stop.sh can kill it
-echo $! > "${BASEDIR}/client.pid"
+# When the client exits (either failed to connect, or server closed connection),
+# restart the Kindle UI automatically so the user isn't stuck on a white screen.
+eips -c
+eips 2 4 "Disconnected."
+eips 2 6 "Returning to Kindle home..."
+sleep 2
 
+start lab126_gui
 exit 0
