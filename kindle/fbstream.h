@@ -76,7 +76,8 @@ struct mxcfb_rect {
 /* MXCFB_SEND_UPDATE ioctl number:
  * Calculated as _IOW('F', 0x2E, struct mxcfb_update_data)
  * On Kindle 8th gen this is typically 0x4048462E */
-#define MXCFB_SEND_UPDATE   0x4048462E
+#define MXCFB_SEND_UPDATE           0x4048462E
+#define MXCFB_WAIT_FOR_UPDATE_COMPLETE 0x4004462F
 
 struct mxcfb_update_data {
     struct mxcfb_rect update_region;
@@ -92,6 +93,11 @@ struct mxcfb_update_data {
 };
 
 #define TEMP_USE_PAPYRUS    0x1001
+
+struct mxcfb_update_marker_data {
+    uint32_t update_marker;
+    uint32_t collision_test;  /* 0 = no collision test */
+};
 
 /* ── Touch Event Constants (Linux input subsystem) ────────── */
 #define EV_SYN      0x00

@@ -420,8 +420,8 @@ class DashboardRenderer:
         draw.rectangle([table_x, table_y, table_x + table_w, table_y + header_h],
                        fill=FG_BLACK)
 
-        headers = ["LEG", "INSTRUMENT", "QTY", "ENTRY", "LTP", "U-PnL", "ACTION"]
-        col_x = [20, 100, 340, 420, 510, 600, 690]
+        headers = ["LEG", "INSTRUMENT", "QTY", "ENTRY", "LTP", "U-PnL"]
+        col_x = [20, 100, 340, 420, 510, 600]
 
         for i, h in enumerate(headers):
             draw.text((col_x[i], table_y + 7), h,
@@ -453,13 +453,7 @@ class DashboardRenderer:
             draw.text((col_x[5], ry + 12), f"{pos.pnl:+,.0f}",
                       fill=pnl_color, font=FONT_NORMAL)
 
-            # SQR OFF button
-            btn_x = col_x[6]
-            btn_y = ry + 8
-            draw.rectangle([btn_x, btn_y, btn_x + 70, btn_y + 24],
-                          outline=FG_BLACK, width=2)
-            draw.text((btn_x + 8, btn_y + 4), "SQR OFF",
-                      fill=FG_BLACK, font=FONT_TINY)
+
 
         # Table border
         table_bottom = table_y + header_h + len(self.state.positions) * row_h

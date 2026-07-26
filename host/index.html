@@ -1,138 +1,639 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>KindleFB-Stream Sync Dashboard</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KindleFB-Stream — Control Panel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
+        :root {
+            --bg-primary: #0a0a0f;
+            --bg-secondary: #12121a;
+            --bg-card: #1a1a25;
+            --bg-card-hover: #22222f;
+            --border: #2a2a3a;
+            --border-focus: #5b5bf0;
+            --text-primary: #e8e8f0;
+            --text-secondary: #8888a0;
+            --text-muted: #55556a;
+            --accent: #6c63ff;
+            --accent-hover: #7d75ff;
+            --accent-dim: rgba(108, 99, 255, 0.15);
+            --danger: #ef4444;
+            --danger-hover: #dc2626;
+            --success: #22c55e;
+            --success-dim: rgba(34, 197, 94, 0.15);
+            --warning: #f59e0b;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
         body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background-color: #111;
-            color: #eee;
-            margin: 0;
-            padding: 20px;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+
+        /* ── Top Navigation Bar ─────────────────────────── */
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 32px;
+            border-bottom: 1px solid var(--border);
+            background: var(--bg-secondary);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(12px);
+        }
+        .topbar-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .topbar-logo {
+            width: 28px; height: 28px;
+            background: var(--accent);
+            border-radius: 6px;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 700; font-size: 14px; color: #fff;
+        }
+        .topbar-title {
+            font-size: 16px; font-weight: 600;
+            letter-spacing: -0.3px;
+        }
+        .topbar-title span { color: var(--text-muted); font-weight: 400; }
+
+        /* ── Tab Navigation ─────────────────────────────── */
+        .tabs {
+            display: flex;
+            gap: 4px;
+            padding: 0 32px;
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+        }
+        .tab {
+            padding: 12px 20px;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s;
+            user-select: none;
+        }
+        .tab:hover { color: var(--text-primary); }
+        .tab.active {
+            color: var(--accent);
+            border-bottom-color: var(--accent);
+        }
+
+        /* ── Tab Content ────────────────────────────────── */
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        /* ── Screen Tab ─────────────────────────────────── */
+        .screen-section {
+            padding: 32px;
             display: flex;
             flex-direction: column;
             align-items: center;
+            gap: 20px;
         }
-        h1 {
-            margin-top: 0;
-            font-weight: 300;
-        }
-        .container {
-            border: 4px solid #333;
-            border-radius: 8px;
+        .kindle-frame {
+            border: 3px solid var(--border);
+            border-radius: 12px;
             overflow: hidden;
-            background-color: #fff;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-            /* Maintain 800x600 aspect ratio */
+            background: #fff;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.05);
             width: 800px;
             height: 600px;
             position: relative;
+            transition: box-shadow 0.3s;
         }
-        img {
-            width: 100%;
-            height: 100%;
+        .kindle-frame:hover {
+            box-shadow: 0 20px 60px rgba(108, 99, 255, 0.15), 0 0 0 1px rgba(108, 99, 255, 0.2);
+        }
+        .kindle-frame img {
+            width: 100%; height: 100%;
             object-fit: contain;
             image-rendering: pixelated;
         }
-        .status {
-            margin-top: 20px;
-            color: #888;
-            font-size: 0.9em;
+        .screen-controls {
             display: flex;
             justify-content: space-between;
-            width: 800px;
             align-items: center;
+            width: 800px;
         }
-        button {
-            background-color: #d32f2f;
-            color: white;
-            border: none;
-            padding: 8px 16px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-weight: bold;
+        .screen-status {
+            font-size: 12px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }
-        button:hover {
-            background-color: #b71c1c;
+        .status-dot {
+            width: 6px; height: 6px;
+            background: var(--success);
+            border-radius: 50%;
+            animation: pulse 2s infinite;
         }
-        /* Add a scanline effect to make it look cool */
-        .container::after {
-            content: " ";
-            display: block;
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        .disconnected-overlay {
             position: absolute;
-            top: 0;
-            left: 0;
-            bottom: 0;
-            right: 0;
-            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
-            z-index: 2;
-            background-size: 100% 2px, 3px 100%;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            backdrop-filter: blur(4px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 20px;
+            font-weight: 500;
+            z-index: 10;
+            opacity: 0;
             pointer-events: none;
+            transition: opacity 0.3s;
+        }
+        .disconnected-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* ── Tasks Tab ──────────────────────────────────── */
+        .tasks-section {
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 32px;
+        }
+        .tasks-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+        }
+        .tasks-header h2 {
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+        }
+        .tasks-stats {
+            display: flex;
+            gap: 16px;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+        .tasks-stats .stat-num {
+            font-weight: 700;
+            color: var(--text-primary);
+            font-size: 14px;
+        }
+
+        /* Add Task Form */
+        .task-add-form {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 24px;
+        }
+        .task-input {
+            flex: 1;
+            padding: 12px 16px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--bg-card);
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .task-input:focus {
+            border-color: var(--border-focus);
+            box-shadow: 0 0 0 3px var(--accent-dim);
+        }
+        .task-input::placeholder { color: var(--text-muted); }
+
+        /* Buttons */
+        .btn {
+            padding: 10px 20px;
+            border-radius: 10px;
+            border: none;
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-accent {
+            background: var(--accent);
+            color: #fff;
+        }
+        .btn-accent:hover { background: var(--accent-hover); transform: translateY(-1px); }
+        .btn-danger {
+            background: transparent;
+            color: var(--danger);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+        .btn-danger:hover { background: rgba(239, 68, 68, 0.1); }
+        .btn-ghost {
+            background: transparent;
+            color: var(--text-secondary);
+            padding: 6px 10px;
+        }
+        .btn-ghost:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+        .btn-sm { padding: 6px 12px; font-size: 12px; border-radius: 6px; }
+
+        /* Task List */
+        .task-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .task-item {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 14px 16px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            transition: all 0.15s;
+            cursor: default;
+        }
+        .task-item:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--border-focus);
+        }
+        .task-item.done {
+            opacity: 0.5;
+        }
+        .task-item.done .task-text {
+            text-decoration: line-through;
+            color: var(--text-muted);
+        }
+
+        /* Custom Checkbox */
+        .task-checkbox {
+            width: 22px; height: 22px;
+            border-radius: 6px;
+            border: 2px solid var(--border);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            transition: all 0.15s;
+        }
+        .task-checkbox:hover { border-color: var(--accent); }
+        .task-checkbox.checked {
+            background: var(--accent);
+            border-color: var(--accent);
+        }
+        .task-checkbox.checked::after {
+            content: "✓";
+            color: #fff;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .task-text {
+            flex: 1;
+            font-size: 14px;
+            line-height: 1.4;
+        }
+
+        .task-actions {
+            display: flex;
+            gap: 4px;
+            opacity: 0;
+            transition: opacity 0.15s;
+        }
+        .task-item:hover .task-actions { opacity: 1; }
+
+        .task-empty {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-muted);
+        }
+        .task-empty-icon {
+            font-size: 48px;
+            margin-bottom: 12px;
+            opacity: 0.3;
+        }
+
+        /* Edit mode */
+        .task-edit-input {
+            flex: 1;
+            padding: 6px 10px;
+            border-radius: 6px;
+            border: 1px solid var(--border-focus);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 14px;
+            outline: none;
+            box-shadow: 0 0 0 3px var(--accent-dim);
         }
     </style>
-    <script>
-        // Auto-refresh the image every 1 second by appending a cache-busting timestamp
-        setInterval(() => {
-            const img = document.getElementById('kindle-screen');
-            img.src = 'dashboard.png?t=' + new Date().getTime();
-        }, 1000);
+</head>
+<body>
+    <!-- Top Bar -->
+    <div class="topbar">
+        <div class="topbar-left">
+            <div class="topbar-logo">K</div>
+            <div class="topbar-title">KindleFB-Stream <span>Control Panel</span></div>
+        </div>
+        <div style="display: flex; gap: 10px;">
+            <button class="btn btn-danger btn-sm" onclick="rebootKindle()">⏻ Restart Kindle</button>
+        </div>
+    </div>
 
-        function rebootKindle() {
-            if(confirm('Are you sure you want to reboot the Kindle?')) {
-                fetch('/reboot', { method: 'POST' })
-                    .then(r => alert('Reboot command sent!'))
-                    .catch(e => alert('Error sending reboot command.'));
+    <!-- Tab Navigation -->
+    <div class="tabs">
+        <div class="tab active" data-tab="screen">Screen Mirror</div>
+        <div class="tab" data-tab="tasks">Tasks</div>
+    </div>
+
+    <!-- Screen Mirror Tab -->
+    <div id="tab-screen" class="tab-content active">
+        <div class="screen-section">
+            <div class="kindle-frame" style="cursor: crosshair;">
+                <img id="kindle-screen" src="dashboard.png" alt="Waiting for render..." onclick="handleImgClick(event)" />
+                <svg id="hitbox-overlay" viewBox="0 0 800 600" preserveAspectRatio="none" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;"></svg>
+                <div id="disconnected-overlay" class="disconnected-overlay">
+                    <div style="font-size: 32px; margin-bottom: 12px;">🔌</div>
+                    <div>Kindle Disconnected</div>
+                    <div style="font-size: 14px; color: #888; margin-top: 8px;">Waiting for device to connect...</div>
+                </div>
+            </div>
+            <div class="screen-controls">
+                <div class="screen-status">
+                    <div class="status-dot"></div>
+                    Live mirroring · 1 Hz refresh
+                </div>
+                <span style="font-size: 12px; color: var(--text-muted);">Click to interact · 800×600</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tasks Tab -->
+    <div id="tab-tasks" class="tab-content">
+        <div class="tasks-section">
+            <div class="tasks-header">
+                <h2>Tasks</h2>
+                <div class="tasks-stats">
+                    <div><span class="stat-num" id="tasks-total">0</span> total</div>
+                    <div><span class="stat-num" id="tasks-done">0</span> done</div>
+                    <div><span class="stat-num" id="tasks-pending">0</span> pending</div>
+                </div>
+            </div>
+
+            <form class="task-add-form" onsubmit="addTask(event)">
+                <input type="text" id="new-task" class="task-input" placeholder="What needs to be done?" autocomplete="off">
+                <button type="submit" class="btn btn-accent">+ Add</button>
+            </form>
+
+            <div id="task-list" class="task-list">
+                <!-- Tasks rendered dynamically -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ── Tab Switching ──────────────────────────────────
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                tab.classList.add('active');
+                document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+
+                if (tab.dataset.tab === 'tasks') fetchTasks();
+            });
+        });
+
+        // ── Screen Mirror ──────────────────────────────────
+        async function updateScreen() {
+            try {
+                const statRes = await fetch('/status');
+                const stat = await statRes.json();
+                
+                const overlay = document.getElementById('disconnected-overlay');
+                const statusDot = document.querySelector('.status-dot');
+                if (stat.connected) {
+                    overlay.classList.remove('active');
+                    statusDot.style.background = 'var(--success)';
+                } else {
+                    overlay.classList.add('active');
+                    statusDot.style.background = 'var(--danger)';
+                    return; // Don't fetch new images while disconnected
+                }
+            } catch (e) {
+                // Server down entirely
+                document.getElementById('disconnected-overlay').classList.add('active');
+                return;
             }
+
+            const img = document.getElementById('kindle-screen');
+            img.src = 'dashboard.png?t=' + Date.now();
+            
+            try {
+                const res = await fetch('/hitboxes');
+                if (!res.ok) return;
+                const boxes = await res.json();
+                const svg = document.getElementById('hitbox-overlay');
+                svg.innerHTML = '';
+                boxes.forEach(b => {
+                    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+                    rect.setAttribute("x", b.x);
+                    rect.setAttribute("y", b.y);
+                    rect.setAttribute("width", b.w);
+                    rect.setAttribute("height", b.h);
+                    rect.setAttribute("fill", "rgba(108, 99, 255, 0.15)");
+                    rect.setAttribute("stroke", "rgba(108, 99, 255, 0.6)");
+                    rect.setAttribute("stroke-width", "2");
+                    rect.setAttribute("stroke-dasharray", "4,4");
+                    
+                    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+                    title.textContent = b.name;
+                    rect.appendChild(title);
+                    
+                    svg.appendChild(rect);
+                });
+            } catch (e) { console.error('Failed to fetch hitboxes', e); }
         }
+        setInterval(updateScreen, 1000);
+        updateScreen();
 
         function handleImgClick(e) {
             const img = document.getElementById('kindle-screen');
             const rect = img.getBoundingClientRect();
-            // Calculate natural coordinates based on 800x600 logical resolution
             const scaleX = 800 / rect.width;
             const scaleY = 600 / rect.height;
             const x = Math.round((e.clientX - rect.left) * scaleX);
             const y = Math.round((e.clientY - rect.top) * scaleY);
-            
+
             fetch('/tap', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ x: x, y: y })
-            }).catch(err => console.error(err));
+                body: JSON.stringify({ x, y })
+            }).catch(console.error);
         }
 
-        function addTask(e) {
+        function rebootKindle() {
+            if (confirm('Are you sure you want to reboot the Kindle?')) {
+                fetch('/reboot', { method: 'POST' })
+                    .then(() => alert('Reboot command sent!'))
+                    .catch(() => alert('Error sending reboot command.'));
+            }
+        }
+
+        // ── Tasks CRUD ─────────────────────────────────────
+        let tasks = [];
+
+        async function fetchTasks() {
+            try {
+                const res = await fetch('/tasks');
+                tasks = await res.json();
+                renderTasks();
+            } catch (e) { console.error('Failed to fetch tasks:', e); }
+        }
+
+        function renderTasks() {
+            const list = document.getElementById('task-list');
+            const total = tasks.length;
+            const done = tasks.filter(t => t.done).length;
+
+            document.getElementById('tasks-total').textContent = total;
+            document.getElementById('tasks-done').textContent = done;
+            document.getElementById('tasks-pending').textContent = total - done;
+
+            if (total === 0) {
+                list.innerHTML = `
+                    <div class="task-empty">
+                        <div class="task-empty-icon">📋</div>
+                        <div>No tasks yet. Add one above!</div>
+                    </div>`;
+                return;
+            }
+
+            list.innerHTML = tasks.map(t => `
+                <div class="task-item ${t.done ? 'done' : ''}" data-id="${t.id}">
+                    <div class="task-checkbox ${t.done ? 'checked' : ''}" onclick="toggleTask(${t.id})"></div>
+                    <span class="task-text">${escHtml(t.text)}</span>
+                    <div class="task-actions">
+                        <button class="btn btn-ghost btn-sm" onclick="editTask(${t.id})" title="Edit">✏️</button>
+                        <button class="btn btn-ghost btn-sm" onclick="deleteTask(${t.id})" title="Delete">🗑️</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function addTask(e) {
             e.preventDefault();
             const input = document.getElementById('new-task');
-            const task = input.value;
-            if(!task) return;
-            
-            fetch('/add_task', {
+            const text = input.value.trim();
+            if (!text) return;
+
+            await fetch('/add_task', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ task: task })
-            }).then(() => {
-                input.value = '';
-            }).catch(err => console.error(err));
+                body: JSON.stringify({ task: text })
+            });
+            input.value = '';
+            fetchTasks();
         }
-    </script>
-</head>
-<body>
-    <h1>Kindle Live Sync & Control Panel</h1>
-    
-    <div style="display: flex; justify-content: space-between; width: 800px; margin-bottom: 15px;">
-        <form onsubmit="addTask(event)" style="display: flex; gap: 10px; flex-grow: 1; margin-right: 20px;">
-            <input type="text" id="new-task" placeholder="Add a new task..." style="flex-grow: 1; padding: 8px; border-radius: 4px; border: 1px solid #555; background: #222; color: #fff;">
-            <button type="submit" style="background-color: #2196F3;">Add Task</button>
-        </form>
-    </div>
 
-    <div class="container" style="cursor: crosshair;">
-        <img id="kindle-screen" src="dashboard.png" alt="Waiting for render..." onclick="handleImgClick(event)" />
-    </div>
-    <div class="status">
-        <span>Live mirroring from KindleFB-Stream Server &middot; Refreshing 1Hz</span>
-        <button onclick="rebootKindle()">Restart Kindle</button>
-    </div>
+        async function toggleTask(id) {
+            await fetch('/toggle_task', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id })
+            });
+            fetchTasks();
+        }
+
+        async function deleteTask(id) {
+            const task = tasks.find(t => t.id === id);
+            if (!confirm(`Delete "${task?.text}"?`)) return;
+
+            await fetch('/delete_task', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id })
+            });
+            fetchTasks();
+        }
+
+        async function editTask(id) {
+            const task = tasks.find(t => t.id === id);
+            if (!task) return;
+
+            const item = document.querySelector(`.task-item[data-id="${id}"]`);
+            const textEl = item.querySelector('.task-text');
+            const actionsEl = item.querySelector('.task-actions');
+
+            // Replace text with input
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'task-edit-input';
+            input.value = task.text;
+            textEl.replaceWith(input);
+            input.focus();
+            input.select();
+
+            // Replace actions with save/cancel
+            actionsEl.innerHTML = `
+                <button class="btn btn-accent btn-sm" id="save-${id}">Save</button>
+                <button class="btn btn-ghost btn-sm" id="cancel-${id}">Cancel</button>
+            `;
+
+            const save = async () => {
+                const newText = input.value.trim();
+                if (newText && newText !== task.text) {
+                    await fetch('/edit_task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ id, text: newText })
+                    });
+                }
+                fetchTasks();
+            };
+
+            document.getElementById(`save-${id}`).addEventListener('click', save);
+            document.getElementById(`cancel-${id}`).addEventListener('click', () => fetchTasks());
+            input.addEventListener('keydown', e => {
+                if (e.key === 'Enter') save();
+                if (e.key === 'Escape') fetchTasks();
+            });
+        }
+
+        function escHtml(str) {
+            const d = document.createElement('div');
+            d.textContent = str;
+            return d.innerHTML;
+        }
+
+        // Auto-refresh tasks if we're on the tasks tab
+        setInterval(() => {
+            if (document.querySelector('.tab[data-tab="tasks"]').classList.contains('active')) {
+                fetchTasks();
+            }
+        }, 5000);
+
+        // Initial load
+        fetchTasks();
+    </script>
 </body>
 </html>

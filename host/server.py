@@ -58,6 +58,7 @@ FORCE_FULL_REFRESH = False
 GLOBAL_RENDERER = None
 GLOBAL_HITBOX_MGR = None
 GLOBAL_RENDER_EVENT = None
+GLOBAL_KINDLE_CONNECTED = False
 
 class DashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
@@ -73,6 +74,25 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
             self.wfile.write(json.dumps(tasks).encode())
+            return
+        if self.path == '/hitboxes':
+            # Return current hitbox map as JSON for web overlay
+            boxes = []
+            if GLOBAL_HITBOX_MGR:
+                for b in GLOBAL_HITBOX_MGR._boxes:
+                    boxes.append({"name": b.name, "x": b.x, "y": b.y, "w": b.w, "h": b.h})
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(boxes).encode())
+            return
+        if self.path == '/status':
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps({"connected": GLOBAL_KINDLE_CONNECTED}).encode())
             return
         # Fall through to default static file serving
         super().do_GET()
@@ -212,6 +232,7 @@ class KindleConnection:
 
         # Lock for thread-safe socket writes
         self.send_lock = threading.Lock()
+        self._last_full_frame = 0.0  # Rate-limit full frame sends
 
     def send_cmd(self, data: bytes):
         """Thread-safe send."""
@@ -248,17 +269,26 @@ class KindleConnection:
         Render the current UI state, diff against previous frame,
         and send patches to the Kindle.
         """
+        # Rebuild hitboxes dynamically before render to capture added/removed tasks
+        self.hitbox_mgr.clear()
+        _register_hitboxes(self.hitbox_mgr, self.renderer)
+
         new_frame = self.renderer.render_bytes()
 
         global FORCE_FULL_REFRESH
         # Check if we need a periodic full refresh (anti-ghosting) or if forced
         if FORCE_FULL_REFRESH or (self.update_count > 0 and self.update_count % FULL_REFRESH_EVERY == 0):
-            self.send_full_frame(new_frame)
-            # We don't send CMD_FULL_REFRESH here because send_full_frame triggers a full refresh natively!
-            # Sending it twice back-to-back causes the Kindle screen to invert (darkmode bug).
-            self.prev_frame = new_frame
-            FORCE_FULL_REFRESH = False
-            return
+            # Rate-limit full frames to prevent EPDC deadlock from rapid taps
+            now = time.time()
+            if now - self._last_full_frame < 1.0:
+                # Too soon — just send as a patch instead
+                FORCE_FULL_REFRESH = False
+            else:
+                self.send_full_frame(new_frame)
+                self.prev_frame = new_frame
+                FORCE_FULL_REFRESH = False
+                self._last_full_frame = now
+                return
 
         # Diff the frames
         patches = diff_frames(self.prev_frame, new_frame)
@@ -451,12 +481,23 @@ def _register_hitboxes(hm: HitboxManager, renderer: DashboardRenderer):
         hm.register(name, i * btn_w, nav_y, btn_w, 55, make_nav_handler(i))
 
     # Page-specific hitboxes
-    if renderer.current_page == 2:
-        # HELM page: SQR OFF buttons
-        for idx in range(len(renderer.state.positions)):
-            row_y = 108 + 30 + idx * 40 + 8  # Approximate
-            hm.register(f"sqroff_{idx}", 690, row_y, 70, 24,
-                       lambda name, x, y: print(f"[ACTION] {name} triggered!"))
+    if renderer.current_page == 3:
+        # TASKS page: checkbox hitboxes for each task
+        content_top = 48
+        task_y = content_top + 35
+        for idx in range(len(renderer.state.tasks)):
+            def make_task_toggle(task_idx):
+                def handler(name, x, y):
+                    global FORCE_FULL_REFRESH
+                    FORCE_FULL_REFRESH = True
+                    if task_idx < len(renderer.state.tasks):
+                        text, done = renderer.state.tasks[task_idx]
+                        renderer.state.tasks[task_idx] = (text, not done)
+                        print(f"[TASK] Toggled task {task_idx}: done={not done}")
+                return handler
+            # The entire task row is a hitbox (easier to tap)
+            hm.register(f"task_{idx}", 20, task_y, WIDTH - 40, 50, make_task_toggle(idx))
+            task_y += 65
 
 
 # ── Data Loading ──────────────────────────────────────────────
@@ -608,9 +649,18 @@ def main():
             conn.settimeout(10.0)
 
             client = KindleConnection(conn, addr, GLOBAL_RENDERER, GLOBAL_HITBOX_MGR)
+
+            def client_runner():
+                global GLOBAL_KINDLE_CONNECTED
+                GLOBAL_KINDLE_CONNECTED = True
+                try:
+                    client.run()
+                finally:
+                    GLOBAL_KINDLE_CONNECTED = False
+                    
             # Run the client loop in a thread so main can accept new connections
             client_thread = threading.Thread(
-                target=client.run,
+                target=client_runner,
                 daemon=True
             )
             client_thread.start()

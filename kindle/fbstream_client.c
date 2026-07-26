@@ -194,12 +194,43 @@ static void fb_refresh_region(uint32_t x, uint32_t y,
     update.update_region.height = h;
 
     if (full_refresh) {
+        /* User explicitly requested manual deep flash sequence: black -> white -> image */
+        
+        uint8_t *temp_img = (uint8_t *)malloc(FB_SIZE);
+        if (temp_img) {
+            /* 1. Save the new target image */
+            memcpy(temp_img, g_fb_mem, FB_SIZE);
+            
+            /* 2. Paint Black */
+            memset(g_fb_mem, 0x00, FB_SIZE);
+            update.waveform_mode = WF_GC16;
+            update.update_mode   = 0; 
+            update.update_marker = g_update_marker++;
+            ioctl(g_fb_fd, MXCFB_SEND_UPDATE, &update);
+            struct mxcfb_update_marker_data marker1 = {update.update_marker, 0};
+            ioctl(g_fb_fd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, &marker1);
+            nanosleep(&(struct timespec){0, 150000000}, NULL); /* 150ms delay */
+
+            /* 3. Paint White */
+            memset(g_fb_mem, 0xFF, FB_SIZE);
+            update.update_marker = g_update_marker++;
+            ioctl(g_fb_fd, MXCFB_SEND_UPDATE, &update);
+            struct mxcfb_update_marker_data marker2 = {update.update_marker, 0};
+            ioctl(g_fb_fd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, &marker2);
+            nanosleep(&(struct timespec){0, 150000000}, NULL); /* 150ms delay */
+
+            /* 4. Restore the target image */
+            memcpy(g_fb_mem, temp_img, FB_SIZE);
+            free(temp_img);
+        }
+
+        /* 5. Draw actual image */
         update.waveform_mode = WF_GC16;
-        update.update_mode   = 1; /* UPDATE_MODE_FULL */
+        update.update_mode   = 0;
     } else {
-        /* Use GL16 for all partial updates to maintain perfect grayscale */
-        update.waveform_mode = WF_GL16;
-        update.update_mode   = 0; /* UPDATE_MODE_PARTIAL */
+        /* WF_GC16 is a high-quality "Grayscale Clear" that prevents ghosting on hitboxes */
+        update.waveform_mode = WF_GC16;
+        update.update_mode   = 0;
     }
 
     update.update_marker = g_update_marker++;
@@ -210,21 +241,23 @@ static void fb_refresh_region(uint32_t x, uint32_t y,
     if (ioctl(g_fb_fd, MXCFB_SEND_UPDATE, &update) < 0) {
         LOG("MXCFB_SEND_UPDATE failed for region (%u,%u %ux%u): %s",
             x, y, w, h, strerror(errno));
+        return;
     }
-    
-    /* 
-     * The EPDC driver queues these updates asynchronously. We add a tiny 
-     * sleep just to prevent tight-loop flooding if the server sends a burst
-     * of small patches, but we don't want to block the touch input thread.
+
+    /*
+     * Hardware sync: Block until the EPDC finishes the physical refresh.
+     * This is strictly required when using UPDATE_MODE_FULL to prevent driver deadlock.
      */
-    if (full_refresh) {
-        /* A full GC16 flash physically takes ~450ms. If we issue another ioctl 
-         * before it finishes, the EPDC driver panics and permanently stops updating. */
-        struct timespec ts = {0, 450000000}; /* 450ms */
+    struct mxcfb_update_marker_data marker;
+    marker.update_marker = update.update_marker;
+    marker.collision_test = 0;
+    if (ioctl(g_fb_fd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, &marker) < 0) {
+        /* Fallback: conservative sleep */
+        struct timespec ts = {0, full_refresh ? 600000000 : 30000000};
         nanosleep(&ts, NULL);
-    } else {
-        /* Partial updates are faster and can be queued safely. */
-        struct timespec ts = {0, 30000000}; /* 30ms */
+    } else if (full_refresh) {
+        /* Add an explicit delay after deep flashes for visual comfort and safety */
+        struct timespec ts = {0, 400000000}; /* 400ms */
         nanosleep(&ts, NULL);
     }
 }
@@ -593,17 +626,29 @@ static int process_command(int sock_fd) {
 /* ── Battery: Read battery level ──────────────────────────── */
 
 static int battery_get_level(void) {
-    /* Try to read from the standard sysfs path */
-    FILE *f = fopen("/sys/devices/system/yoshi_battery/yoshi_battery0/battery_capacity", "r");
-    if (!f) {
-        /* Fallback: standard Linux battery path */
-        f = fopen("/sys/class/power_supply/battery/capacity", "r");
+    /* The most robust way to get battery on all Kindle models is via lipc */
+    FILE *fp = popen("lipc-get-prop com.lab126.powerd battLevel", "r");
+    if (fp) {
+        int level = -1;
+        if (fscanf(fp, "%d", &level) == 1) {
+            pclose(fp);
+            return level;
+        }
+        pclose(fp);
     }
-    if (!f) return -1;
+
+    /* Fallback 1: basic linux */
+    fp = fopen("/sys/class/power_supply/battery/capacity", "r");
+    if (!fp) {
+        /* Fallback 2: old kindles */
+        fp = fopen("/sys/devices/system/yoshi_battery/yoshi_battery0/battery_capacity", "r");
+    }
+
+    if (!fp) return -1;
 
     int level = -1;
-    if (fscanf(f, "%d", &level) != 1) level = -1;
-    fclose(f);
+    if (fscanf(fp, "%d", &level) != 1) level = -1;
+    fclose(fp);
     return level;
 }
 
