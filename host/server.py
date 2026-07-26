@@ -53,16 +53,36 @@ PING_INTERVAL = 30.0        # Seconds between keepalive pings
 FULL_REFRESH_EVERY = 100    # Full e-ink flash every N updates
 
 REBOOT_REQUESTED = False
+FORCE_FULL_REFRESH = False
 
 GLOBAL_RENDERER = None
 GLOBAL_HITBOX_MGR = None
 GLOBAL_RENDER_EVENT = None
 
 class DashboardHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/tasks':
+            # Return current tasks as JSON
+            tasks = []
+            if GLOBAL_RENDERER:
+                for i, item in enumerate(GLOBAL_RENDERER.state.tasks):
+                    text, done = item
+                    tasks.append({"id": i, "text": text, "done": done})
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(tasks).encode())
+            return
+        # Fall through to default static file serving
+        super().do_GET()
+
     def do_POST(self):
+        global REBOOT_REQUESTED, FORCE_FULL_REFRESH
         if self.path == '/reboot':
-            global REBOOT_REQUESTED
             REBOOT_REQUESTED = True
+            if GLOBAL_RENDER_EVENT:
+                GLOBAL_RENDER_EVENT.set()
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"Rebooting Kindle...")
@@ -92,19 +112,76 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 data = json.loads(self.rfile.read(content_length))
                 task_text = data.get('task', '').strip()
                 if task_text and GLOBAL_RENDERER:
-                    GLOBAL_RENDERER.state.tasks.append(task_text)
+                    GLOBAL_RENDERER.state.tasks.append((task_text, False))
                     print(f"[Web] Added task: {task_text}")
                 if GLOBAL_RENDER_EVENT:
                     GLOBAL_RENDER_EVENT.set()
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(b"OK")
+                self._json_response({"status": "ok"})
             except Exception as e:
                 print(f"Web task error: {e}")
+                self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+
+        if self.path == '/edit_task':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                idx = int(data.get('id', -1))
+                new_text = data.get('text', '').strip()
+                if GLOBAL_RENDERER and 0 <= idx < len(GLOBAL_RENDERER.state.tasks):
+                    _, done = GLOBAL_RENDERER.state.tasks[idx]
+                    GLOBAL_RENDERER.state.tasks[idx] = (new_text, done)
+                    print(f"[Web] Edited task {idx}: {new_text}")
+                if GLOBAL_RENDER_EVENT:
+                    GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                print(f"Web edit_task error: {e}")
+                self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+
+        if self.path == '/delete_task':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                idx = int(data.get('id', -1))
+                if GLOBAL_RENDERER and 0 <= idx < len(GLOBAL_RENDERER.state.tasks):
+                    removed = GLOBAL_RENDERER.state.tasks.pop(idx)
+                    print(f"[Web] Deleted task {idx}: {removed[0]}")
+                if GLOBAL_RENDER_EVENT:
+                    GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                print(f"Web delete_task error: {e}")
+                self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+
+        if self.path == '/toggle_task':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                idx = int(data.get('id', -1))
+                if GLOBAL_RENDERER and 0 <= idx < len(GLOBAL_RENDERER.state.tasks):
+                    text, done = GLOBAL_RENDERER.state.tasks[idx]
+                    GLOBAL_RENDERER.state.tasks[idx] = (text, not done)
+                    print(f"[Web] Toggled task {idx}: done={not done}")
+                if GLOBAL_RENDER_EVENT:
+                    GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                print(f"Web toggle_task error: {e}")
+                self._json_response({"status": "error", "msg": str(e)}, 500)
             return
             
         self.send_response(404)
         self.end_headers()
+
+    def _json_response(self, data, code=200):
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
 
 class ReusableHTTPServer(HTTPServer):
     allow_reuse_address = True
@@ -173,11 +250,14 @@ class KindleConnection:
         """
         new_frame = self.renderer.render_bytes()
 
-        # Check if we need a periodic full refresh (anti-ghosting)
-        if self.update_count > 0 and self.update_count % FULL_REFRESH_EVERY == 0:
+        global FORCE_FULL_REFRESH
+        # Check if we need a periodic full refresh (anti-ghosting) or if forced
+        if FORCE_FULL_REFRESH or (self.update_count > 0 and self.update_count % FULL_REFRESH_EVERY == 0):
             self.send_full_frame(new_frame)
-            self.send_full_refresh()
+            # We don't send CMD_FULL_REFRESH here because send_full_frame triggers a full refresh natively!
+            # Sending it twice back-to-back causes the Kindle screen to invert (darkmode bug).
             self.prev_frame = new_frame
+            FORCE_FULL_REFRESH = False
             return
 
         # Diff the frames
@@ -200,6 +280,7 @@ class KindleConnection:
         Listen for events from the Kindle (touch, battery, pong).
         Runs in a separate thread.
         """
+        global FORCE_FULL_REFRESH
         while self.running:
             try:
                 # Read event type (1 byte)
@@ -245,6 +326,8 @@ class KindleConnection:
                 else:
                     print(f"[RX] Unknown event: 0x{evt_type:02X}")
 
+            except (socket.timeout, TimeoutError):
+                continue
             except (ConnectionResetError, OSError) as e:
                 print(f"[RX Error] {e}")
                 self.running = False
@@ -263,13 +346,16 @@ class KindleConnection:
 
     def _handle_swipe(self, direction: str):
         """Handle page navigation via swipe."""
+        global FORCE_FULL_REFRESH
+        old_page = self.renderer.current_page
         if direction == "left":
             self.renderer.current_page = min(3, self.renderer.current_page + 1)
-            self._rebuild_hitboxes()
-            print(f"[NAV] Switched to page {self.renderer.current_page}")
         elif direction == "right":
             self.renderer.current_page = max(0, self.renderer.current_page - 1)
+            
+        if self.renderer.current_page != old_page:
             self._rebuild_hitboxes()
+            FORCE_FULL_REFRESH = True
             print(f"[NAV] Switched to page {self.renderer.current_page}")
 
     def _rebuild_hitboxes(self):
@@ -297,8 +383,9 @@ class KindleConnection:
 
         # Main render loop
         last_ping = time.time()
+        last_deep_clean = time.time()
 
-        global REBOOT_REQUESTED
+        global REBOOT_REQUESTED, FORCE_FULL_REFRESH
         while self.running:
             try:
                 if REBOOT_REQUESTED:
@@ -312,10 +399,17 @@ class KindleConnection:
                 self.render_and_stream()
                 self.render_event.clear()
 
+                now = time.time()
                 # Periodic ping
-                if time.time() - last_ping > PING_INTERVAL:
+                if now - last_ping > PING_INTERVAL:
                     self.send_ping()
-                    last_ping = time.time()
+                    last_ping = now
+
+                # Every 5 mins, do a deep full flash to clear any accumulated ghosting
+                if now - last_deep_clean > 300.0:
+                    FORCE_FULL_REFRESH = True
+                    self.render_event.set()
+                    last_deep_clean = now
 
                 self.render_event.wait(timeout=RENDER_INTERVAL)
 
@@ -343,10 +437,13 @@ def _register_hitboxes(hm: HitboxManager, renderer: DashboardRenderer):
 
     def make_nav_handler(page_idx):
         def handler(name, x, y):
-            renderer.current_page = page_idx
-            hm.clear()
-            _register_hitboxes(hm, renderer)
-            print(f"[NAV] Tapped {name} → page {page_idx}")
+            global FORCE_FULL_REFRESH
+            if renderer.current_page != page_idx:
+                renderer.current_page = page_idx
+                hm.clear()
+                _register_hitboxes(hm, renderer)
+                FORCE_FULL_REFRESH = True
+                print(f"[NAV] Tapped {name} → page {page_idx}")
         return handler
 
     labels = ["nav_overview", "nav_markets", "nav_helm", "nav_tasks"]
@@ -507,11 +604,16 @@ def main():
         while True:
             conn, addr = server_sock.accept()
 
-            # Disable Nagle for low latency
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            conn.settimeout(10.0)
 
             client = KindleConnection(conn, addr, GLOBAL_RENDERER, GLOBAL_HITBOX_MGR)
-            client.run()
+            # Run the client loop in a thread so main can accept new connections
+            client_thread = threading.Thread(
+                target=client.run,
+                daemon=True
+            )
+            client_thread.start()
 
             print("\nWaiting for next connection...")
 

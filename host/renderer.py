@@ -75,18 +75,18 @@ def _load_font_bold(size: int) -> ImageFont.FreeTypeFont:
 
 
 # Pre-load font sizes
-FONT_TINY   = _load_font(11)
-FONT_SMALL  = _load_font(13)
-FONT_NORMAL = _load_font(16)
-FONT_MEDIUM = _load_font(20)
-FONT_LARGE  = _load_font(28)
-FONT_HUGE   = _load_font(42)
+FONT_TINY   = _load_font(14)
+FONT_SMALL  = _load_font(17)
+FONT_NORMAL = _load_font(21)
+FONT_MEDIUM = _load_font(26)
+FONT_LARGE  = _load_font(34)
+FONT_HUGE   = _load_font(52)
 
-FONT_SMALL_BOLD  = _load_font_bold(13)
-FONT_NORMAL_BOLD = _load_font_bold(16)
-FONT_MEDIUM_BOLD = _load_font_bold(20)
-FONT_LARGE_BOLD  = _load_font_bold(28)
-FONT_HUGE_BOLD   = _load_font_bold(42)
+FONT_SMALL_BOLD  = _load_font_bold(17)
+FONT_NORMAL_BOLD = _load_font_bold(21)
+FONT_MEDIUM_BOLD = _load_font_bold(26)
+FONT_LARGE_BOLD  = _load_font_bold(34)
+FONT_HUGE_BOLD   = _load_font_bold(52)
 
 
 # ── Data Structures ───────────────────────────────────────────
@@ -208,8 +208,8 @@ class DashboardRenderer:
             x = i * btn_w
 
             if i == self.current_page:
-                # Active: inverted (black bg, white text)
-                draw.rectangle([x, nav_y + 2, x + btn_w, HEIGHT], fill=FG_BLACK)
+                # Active: inverted (black bg, white text) with a modern rounded tab look
+                draw.rounded_rectangle([x + 2, nav_y + 4, x + btn_w - 2, HEIGHT - 4], radius=8, fill=FG_BLACK)
                 color = BG_WHITE
             else:
                 color = FG_BLACK
@@ -278,8 +278,8 @@ class DashboardRenderer:
             bx = grid_x[col]
             by = grid_y[row]
 
-            draw.rectangle([bx, by, bx + 200, by + 80],
-                          outline=FG_BLACK, width=1)
+            draw.rounded_rectangle([bx, by, bx + 200, by + 80],
+                          radius=10, outline=FG_BLACK, width=2)
             draw.text((bx + 10, by + 8), name,
                       fill=FG_DARK_GRAY, font=FONT_TINY)
             draw.text((bx + 10, by + 25), value,
@@ -297,7 +297,7 @@ class DashboardRenderer:
         # HELM card (inverted)
         helm_y = content_top + 5
         helm_h = 200
-        draw.rectangle([rx, helm_y, WIDTH - 15, helm_y + helm_h], fill=FG_BLACK)
+        draw.rounded_rectangle([rx, helm_y, WIDTH - 15, helm_y + helm_h], radius=15, fill=FG_BLACK)
 
         draw.text((rx + 15, helm_y + 10), "HELM ALGO",
                   fill=BG_WHITE, font=FONT_SMALL_BOLD)
@@ -541,54 +541,38 @@ def diff_frames(old_bytes: bytes, new_bytes: bytes,
     patches = []
 
     # Find rows that have changes
-    changed_rows = []
+    min_y = height
+    max_y = -1
     for y in range(height):
         offset = y * width
-        row_old = old_bytes[offset:offset + width]
-        row_new = new_bytes[offset:offset + width]
-        if row_old != row_new:
-            changed_rows.append(y)
+        if old_bytes[offset:offset + width] != new_bytes[offset:offset + width]:
+            if y < min_y:
+                min_y = y
+            if y > max_y:
+                max_y = y
 
-    if not changed_rows:
+    if max_y == -1:
         return []
 
-    # Group consecutive changed rows into spans
-    spans = []
-    span_start = changed_rows[0]
-    span_end = changed_rows[0]
+    # Find horizontal extent within the vertical bounding box
+    min_x = width
+    max_x = -1
+    for y in range(min_y, max_y + 1):
+        offset = y * width
+        for x in range(width):
+            if old_bytes[offset + x] != new_bytes[offset + x]:
+                if x < min_x:
+                    min_x = x
+                if x > max_x:
+                    max_x = x
 
-    for y in changed_rows[1:]:
-        if y == span_end + 1:
-            span_end = y
-        else:
-            spans.append((span_start, span_end))
-            span_start = y
-            span_end = y
-    spans.append((span_start, span_end))
+    # Extract the single patch rectangle
+    patch_w = max_x - min_x + 1
+    patch_h = max_y - min_y + 1
 
-    # For each span, find horizontal extent
-    for y_start, y_end in spans:
-        min_x = width
-        max_x = 0
+    patch_pixels = bytearray()
+    for y in range(min_y, max_y + 1):
+        offset = y * width + min_x
+        patch_pixels.extend(new_bytes[offset:offset + patch_w])
 
-        for y in range(y_start, y_end + 1):
-            offset = y * width
-            for x in range(width):
-                if old_bytes[offset + x] != new_bytes[offset + x]:
-                    if x < min_x:
-                        min_x = x
-                    if x > max_x:
-                        max_x = x
-
-        # Extract the patch rectangle
-        patch_w = max_x - min_x + 1
-        patch_h = y_end - y_start + 1
-
-        patch_pixels = bytearray()
-        for y in range(y_start, y_end + 1):
-            offset = y * width + min_x
-            patch_pixels.extend(new_bytes[offset:offset + patch_w])
-
-        patches.append((min_x, y_start, patch_w, patch_h, bytes(patch_pixels)))
-
-    return patches
+    return [(min_x, min_y, patch_w, patch_h, bytes(patch_pixels))]

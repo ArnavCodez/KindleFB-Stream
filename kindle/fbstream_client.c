@@ -195,16 +195,11 @@ static void fb_refresh_region(uint32_t x, uint32_t y,
 
     if (full_refresh) {
         update.waveform_mode = WF_GC16;
-        update.update_mode   = UPDATE_MODE_FULL;
+        update.update_mode   = 1; /* UPDATE_MODE_FULL */
     } else {
-        /* Use A2 for fast partial (monochrome-ish) if the patch is small,
-         * or DU for slightly better quality on medium patches. */
-        if (w * h < 10000) {
-            update.waveform_mode = WF_A2;
-        } else {
-            update.waveform_mode = WF_DU;
-        }
-        update.update_mode = UPDATE_MODE_PARTIAL;
+        /* Use GL16 for all partial updates to maintain perfect grayscale */
+        update.waveform_mode = WF_GL16;
+        update.update_mode   = 0; /* UPDATE_MODE_PARTIAL */
     }
 
     update.update_marker = g_update_marker++;
@@ -215,6 +210,22 @@ static void fb_refresh_region(uint32_t x, uint32_t y,
     if (ioctl(g_fb_fd, MXCFB_SEND_UPDATE, &update) < 0) {
         LOG("MXCFB_SEND_UPDATE failed for region (%u,%u %ux%u): %s",
             x, y, w, h, strerror(errno));
+    }
+    
+    /* 
+     * The EPDC driver queues these updates asynchronously. We add a tiny 
+     * sleep just to prevent tight-loop flooding if the server sends a burst
+     * of small patches, but we don't want to block the touch input thread.
+     */
+    if (full_refresh) {
+        /* A full GC16 flash physically takes ~450ms. If we issue another ioctl 
+         * before it finishes, the EPDC driver panics and permanently stops updating. */
+        struct timespec ts = {0, 450000000}; /* 450ms */
+        nanosleep(&ts, NULL);
+    } else {
+        /* Partial updates are faster and can be queued safely. */
+        struct timespec ts = {0, 30000000}; /* 30ms */
+        nanosleep(&ts, NULL);
     }
 }
 
@@ -260,16 +271,6 @@ static void fb_write_patch(uint16_t x, uint16_t y,
 static void fb_write_full_frame(const uint8_t *pixels) {
     if (!g_fb_mem) return;
 
-    static int first_frame = 1;
-    if (first_frame) {
-        first_frame = 0;
-        /* Flash the screen to pure white to clear KUAL ghosting */
-        memset(g_fb_mem, 0xFF, FB_SIZE);
-        fb_refresh_region(0, 0, FB_WIDTH, FB_HEIGHT, 1);
-        struct timespec ts = {0, 300000000}; /* 300ms */
-        nanosleep(&ts, NULL);
-    }
-
     /* Rotate SERVER_WIDTH x SERVER_HEIGHT (server) into FB_WIDTH x FB_HEIGHT (framebuffer) */
     for (int sY = 0; sY < SERVER_HEIGHT; sY++) {
         for (int sX = 0; sX < SERVER_WIDTH; sX++) {
@@ -281,7 +282,7 @@ static void fb_write_full_frame(const uint8_t *pixels) {
         }
     }
 
-    /* Full screen refresh to clear any ghosting */
+    /* One single full screen refresh */
     fb_refresh_region(0, 0, FB_WIDTH, FB_HEIGHT, 1);
 }
 
@@ -354,9 +355,9 @@ static int touch_find_device(void) {
 /* ── Touch: Send a tap event to the host ──────────────────── */
 
 static void touch_send_tap(int sock_fd, uint16_t fb_x, uint16_t fb_y) {
-    /* Rotate Kindle 600x800 coordinates back to server 800x600 coordinates */
+    /* Rotate Kindle physical coordinates back to server logical coordinates */
     uint16_t sX = fb_y;
-    uint16_t sY = 599 - fb_x;
+    uint16_t sY = (FB_WIDTH - 1) - fb_x;
 
     /* Debounce check */
     long long now = now_ms();
@@ -383,11 +384,11 @@ static void touch_send_tap(int sock_fd, uint16_t fb_x, uint16_t fb_y) {
 static void touch_send_swipe(int sock_fd,
                               uint16_t fb_x1, uint16_t fb_y1,
                               uint16_t fb_x2, uint16_t fb_y2) {
-    /* Rotate Kindle coordinates back to server coordinates */
+    /* Rotate Kindle physical coordinates back to server logical coordinates */
     uint16_t sX1 = fb_y1;
-    uint16_t sY1 = 599 - fb_x1;
+    uint16_t sY1 = (FB_WIDTH - 1) - fb_x1;
     uint16_t sX2 = fb_y2;
-    uint16_t sY2 = 599 - fb_x2;
+    uint16_t sY2 = (FB_WIDTH - 1) - fb_x2;
 
     uint8_t buf[9];
     buf[0] = EVT_SWIPE;
@@ -678,15 +679,17 @@ int main(int argc, char *argv[]) {
         LOG("WARNING: No touch device found, touch input disabled");
     }
 
-    /* Connect to host */
-    printf("Connecting to %s:%d...\n", argv[1], port);
-    
-    g_sock_fd = net_connect(host_ip, port);
-    if (g_sock_fd < 0) {
-        LOG("FATAL: Cannot connect to host");
-        return 1;
-    }
-    printf("Connected!\n");
+    /* ── Reconnect Loop ───────────────────────────────────────── */
+    while (g_running) {
+        printf("Connecting to %s:%d...\n", argv[1], port);
+        
+        g_sock_fd = net_connect(host_ip, port);
+        if (g_sock_fd < 0) {
+            LOG("Cannot connect, retrying in 3s...");
+            sleep(3);
+            continue;
+        }
+        printf("Connected!\n");
 
     /* Send initial battery level */
     battery_send_level(g_sock_fd);
@@ -741,10 +744,20 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    /* ── Cleanup ──────────────────────────────────────────── */
-    LOG("Shutting down...");
+        /* ── Cleanup ──────────────────────────────────────────── */
+        LOG("Connection closed. Shutting down socket...");
 
-    if (g_sock_fd >= 0) close(g_sock_fd);
+        if (g_sock_fd >= 0) {
+            close(g_sock_fd);
+            g_sock_fd = -1;
+        }
+        
+        if (g_running) {
+            LOG("Waiting 3s before reconnecting...");
+            sleep(3);
+        }
+    }
+
     if (g_touch_fd >= 0) close(g_touch_fd);
 
     /* Clear screen before exit */

@@ -55,6 +55,7 @@
 #define WF_INIT     0   /* INIT — Full black→white flash, clears ghosting */
 #define WF_DU       1   /* Direct Update — Fast monochrome (no grays) */
 #define WF_GC16     2   /* Grayscale Clear 16 — High quality, 16 gray levels */
+#define WF_GL16     3   /* Grayscale Local 16 — High quality partial update */
 #define WF_A2       6   /* Animation mode — Fastest, 2-level only */
 
 /* ── E-Ink Update Modes ───────────────────────────────────── */
