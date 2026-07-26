@@ -182,83 +182,30 @@ static int fb_open(void) {
 
 /* ── Framebuffer: Trigger partial e-ink refresh ───────────── */
 
-static void fb_refresh_region(uint32_t x, uint32_t y,
-                               uint32_t w, uint32_t h,
-                               int full_refresh) {
+static void fb_refresh_region(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    if (g_fb_fd < 0) return;
+
     struct mxcfb_update_data update;
     memset(&update, 0, sizeof(update));
-
+    
     update.update_region.left   = x;
     update.update_region.top    = y;
     update.update_region.width  = w;
     update.update_region.height = h;
-
-    if (full_refresh) {
-        /* User explicitly requested manual deep flash sequence: black -> white -> image */
-        
-        uint8_t *temp_img = (uint8_t *)malloc(FB_SIZE);
-        if (temp_img) {
-            /* 1. Save the new target image */
-            memcpy(temp_img, g_fb_mem, FB_SIZE);
-            
-            /* 2. Paint Black */
-            memset(g_fb_mem, 0x00, FB_SIZE);
-            update.waveform_mode = WF_GC16;
-            update.update_mode   = 0; 
-            update.update_marker = g_update_marker++;
-            ioctl(g_fb_fd, MXCFB_SEND_UPDATE, &update);
-            struct mxcfb_update_marker_data marker1 = {update.update_marker, 0};
-            ioctl(g_fb_fd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, &marker1);
-            nanosleep(&(struct timespec){0, 150000000}, NULL); /* 150ms delay */
-
-            /* 3. Paint White */
-            memset(g_fb_mem, 0xFF, FB_SIZE);
-            update.update_marker = g_update_marker++;
-            ioctl(g_fb_fd, MXCFB_SEND_UPDATE, &update);
-            struct mxcfb_update_marker_data marker2 = {update.update_marker, 0};
-            ioctl(g_fb_fd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, &marker2);
-            nanosleep(&(struct timespec){0, 150000000}, NULL); /* 150ms delay */
-
-            /* 4. Restore the target image */
-            memcpy(g_fb_mem, temp_img, FB_SIZE);
-            free(temp_img);
-        }
-
-        /* 5. Draw actual image */
-        update.waveform_mode = WF_GC16;
-        update.update_mode   = 0;
-    } else {
-        /* WF_GC16 is a high-quality "Grayscale Clear" that prevents ghosting on hitboxes */
-        update.waveform_mode = WF_GC16;
-        update.update_mode   = 0;
-    }
-
-    update.update_marker = g_update_marker++;
-    update.temp          = TEMP_USE_PAPYRUS;
-    update.flags         = 0;
+    
+    update.temp = TEMP_USE_PAPYRUS;
+    update.flags = 0;
     update.alt_buffer_data = NULL;
+
+    /* Dumb terminal mode: always use GC16 partial update. 
+     * The Python server handles all flashing sequences natively. */
+    update.waveform_mode = WF_GC16;
+    update.update_mode   = UPDATE_MODE_PARTIAL;
+    update.update_marker = g_update_marker++;
 
     if (ioctl(g_fb_fd, MXCFB_SEND_UPDATE, &update) < 0) {
         LOG("MXCFB_SEND_UPDATE failed for region (%u,%u %ux%u): %s",
             x, y, w, h, strerror(errno));
-        return;
-    }
-
-    /*
-     * Hardware sync: Block until the EPDC finishes the physical refresh.
-     * This is strictly required when using UPDATE_MODE_FULL to prevent driver deadlock.
-     */
-    struct mxcfb_update_marker_data marker;
-    marker.update_marker = update.update_marker;
-    marker.collision_test = 0;
-    if (ioctl(g_fb_fd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, &marker) < 0) {
-        /* Fallback: conservative sleep */
-        struct timespec ts = {0, full_refresh ? 600000000 : 30000000};
-        nanosleep(&ts, NULL);
-    } else if (full_refresh) {
-        /* Add an explicit delay after deep flashes for visual comfort and safety */
-        struct timespec ts = {0, 400000000}; /* 400ms */
-        nanosleep(&ts, NULL);
     }
 }
 
@@ -284,7 +231,7 @@ static void fb_write_patch(uint16_t x, uint16_t y,
         }
     }
 
-    /* Trigger partial refresh for the rotated region */
+    /* Trigger partial refresh for this region */
     int fb_min_x = (FB_WIDTH - 1) - (y + h - 1);
     int fb_min_y = x;
     int fb_max_x = (FB_WIDTH - 1) - y;
@@ -296,7 +243,7 @@ static void fb_write_patch(uint16_t x, uint16_t y,
     int fb_w = fb_max_x - fb_min_x + 1;
     int fb_h = fb_max_y - fb_min_y + 1;
     
-    fb_refresh_region(fb_min_x, fb_min_y, fb_w, fb_h, 0);
+    fb_refresh_region(fb_min_x, fb_min_y, fb_w, fb_h);
 }
 
 /* ── Framebuffer: Write a full frame ──────────────────────── */
@@ -316,7 +263,7 @@ static void fb_write_full_frame(const uint8_t *pixels) {
     }
 
     /* One single full screen refresh */
-    fb_refresh_region(0, 0, FB_WIDTH, FB_HEIGHT, 1);
+    fb_refresh_region(0, 0, FB_WIDTH, FB_HEIGHT);
 }
 
 /* ── Framebuffer: Clear screen ────────────────────────────── */
@@ -324,10 +271,8 @@ static void fb_write_full_frame(const uint8_t *pixels) {
 static void fb_clear(uint8_t color) {
     if (!g_fb_mem) return;
 
-    for (int row = 0; row < FB_HEIGHT; row++) {
-        memset(g_fb_mem + (uint32_t)row * g_fb_stride, color, FB_WIDTH);
-    }
-    fb_refresh_region(0, 0, FB_WIDTH, FB_HEIGHT, 1);
+    memset(g_fb_mem, color, FB_SIZE);
+    fb_refresh_region(0, 0, FB_WIDTH, FB_HEIGHT);
 }
 
 /* ── Touch: Find the correct input device ─────────────────── */
@@ -579,8 +524,8 @@ static int process_command(int sock_fd) {
     }
 
     case CMD_FULL_REFRESH:
-        LOG("Full refresh requested");
-        fb_refresh_region(0, 0, FB_WIDTH, FB_HEIGHT, 1);
+        LOG("Full refresh requested (handled by server now)");
+        fb_refresh_region(0, 0, FB_WIDTH, FB_HEIGHT);
         break;
 
     case CMD_FULL_FRAME: {
@@ -735,6 +680,7 @@ int main(int argc, char *argv[]) {
             continue;
         }
         printf("Connected!\n");
+        fflush(stdout);
 
     /* Send initial battery level */
     battery_send_level(g_sock_fd);

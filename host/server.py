@@ -62,6 +62,21 @@ GLOBAL_KINDLE_CONNECTED = False
 
 class DashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/tickers':
+            # Return current tickers as JSON
+            tickers = []
+            if GLOBAL_RENDERER:
+                state = GLOBAL_RENDERER.state
+                prices_map = {n: p for (n, p, _) in state.markets_data}
+                for i, (name, symbol) in enumerate(state.tickers_config):
+                    price = prices_map.get(name, '...')
+                    tickers.append({"id": i, "name": name, "symbol": symbol, "price": price})
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(tickers).encode())
+            return
         if self.path == '/tasks':
             # Return current tasks as JSON
             tasks = []
@@ -94,18 +109,54 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"connected": GLOBAL_KINDLE_CONNECTED}).encode())
             return
+        if self.path == '/settings/ticker_interval':
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps({"interval": getattr(GLOBAL_RENDERER.state, 'ticker_update_interval', 300)}).encode())
+            return
+            
         # Fall through to default static file serving
         super().do_GET()
 
     def do_POST(self):
         global REBOOT_REQUESTED, FORCE_FULL_REFRESH
-        if self.path == '/reboot':
+        if self.path == '/restart':
             REBOOT_REQUESTED = True
             if GLOBAL_RENDER_EVENT:
                 GLOBAL_RENDER_EVENT.set()
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"Rebooting Kindle...")
+            return
+            
+        if self.path == '/upload_photo':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                b64 = data.get('image', '')
+                if b64.startswith('data:image'):
+                    b64 = b64.split(',')[1]
+                
+                import base64
+                img_data = base64.b64decode(b64)
+                with open("photo.png", "wb") as f:
+                    f.write(img_data)
+                print("[Web] Photo uploaded and saved.")
+                
+                if GLOBAL_RENDERER:
+                    GLOBAL_RENDERER.current_page = 5
+                    if GLOBAL_HITBOX_MGR:
+                        GLOBAL_HITBOX_MGR.clear()
+                        _register_hitboxes(GLOBAL_HITBOX_MGR, GLOBAL_RENDERER)
+                    FORCE_FULL_REFRESH = True
+                if GLOBAL_RENDER_EVENT:
+                    GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                print(f"Web upload_photo error: {e}")
+                self._json_response({"status": "error", "msg": str(e)}, 500)
             return
             
         if self.path == '/tap':
@@ -193,6 +244,68 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json_response({"status": "error", "msg": str(e)}, 500)
             return
             
+        if self.path == '/tickers':
+            if GLOBAL_RENDERER:
+                res = []
+                # Create a dict of name -> price from markets_data
+                prices = {t[0]: t[1] for t in GLOBAL_RENDERER.state.markets_data}
+                
+                for i, (n, s) in enumerate(GLOBAL_RENDERER.state.tickers_config):
+                    price_str = prices.get(n, "Waiting...")
+                    res.append({"id": i, "name": n, "symbol": s, "price": price_str})
+                self._json_response(res)
+            else:
+                self._json_response([])
+            return
+
+        if self.path == '/add_ticker':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                name = data.get('name', '').strip()
+                symbol = data.get('symbol', '').strip()
+                if name and symbol and GLOBAL_RENDERER:
+                    GLOBAL_RENDERER.state.tickers_config.append((name, symbol))
+                    GLOBAL_RENDERER.state.force_scraper_wake = True
+                    print(f"[Web] Added ticker: {name} ({symbol})")
+                if GLOBAL_RENDER_EVENT:
+                    GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                print(f"Web add_ticker error: {e}")
+                self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+
+        if self.path == '/delete_ticker':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                idx = int(data.get('id', -1))
+                if GLOBAL_RENDERER and 0 <= idx < len(GLOBAL_RENDERER.state.tickers_config):
+                    removed = GLOBAL_RENDERER.state.tickers_config.pop(idx)
+                    GLOBAL_RENDERER.state.force_scraper_wake = True
+                    print(f"[Web] Deleted ticker {idx}: {removed[0]}")
+                if GLOBAL_RENDER_EVENT:
+                    GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                print(f"Web delete_ticker error: {e}")
+                self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+            
+        if self.path == '/settings/ticker_interval':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                val = int(data.get('interval', 300))
+                if GLOBAL_RENDERER:
+                    GLOBAL_RENDERER.state.ticker_update_interval = max(10, min(3600, val))
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                print(f"Web set_interval error: {e}")
+                self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+
         self.send_response(404)
         self.end_headers()
 
@@ -256,9 +369,15 @@ class KindleConnection:
         self.send_cmd(header + pixels)
 
     def send_full_refresh(self):
-        """Send CMD_FULL_REFRESH (flash the screen)."""
-        self.send_cmd(struct.pack("<B", CMD_FULL_REFRESH))
-        print("[TX] Full refresh triggered (anti-ghosting)")
+        """Send a black frame then a white frame to manually flash the screen and clear ghosting."""
+        black_frame = bytes([0x00] * (WIDTH * HEIGHT))
+        white_frame = bytes([0xFF] * (WIDTH * HEIGHT))
+        
+        self.send_full_frame(black_frame)
+        time.sleep(0.15)
+        self.send_full_frame(white_frame)
+        time.sleep(0.15)
+        print("[TX] Server-side deep flash triggered (anti-ghosting)")
 
     def send_ping(self):
         """Send CMD_PING keepalive."""
@@ -284,6 +403,7 @@ class KindleConnection:
                 # Too soon — just send as a patch instead
                 FORCE_FULL_REFRESH = False
             else:
+                self.send_full_refresh()
                 self.send_full_frame(new_frame)
                 self.prev_frame = new_frame
                 FORCE_FULL_REFRESH = False
@@ -406,10 +526,12 @@ class KindleConnection:
         evt_thread = threading.Thread(target=self.handle_events, daemon=True)
         evt_thread.start()
 
-        # Send initial full frame
+        # Initial deep flash and full frame sync
+        self.send_full_refresh()
         initial_frame = self.renderer.render_bytes()
         self.send_full_frame(initial_frame)
         self.prev_frame = initial_frame
+        self._last_full_frame = time.time()
 
         # Main render loop
         last_ping = time.time()
@@ -461,10 +583,6 @@ def _register_hitboxes(hm: HitboxManager, renderer: DashboardRenderer):
     """Register hitboxes for the current page's interactive elements."""
     hm.clear()
 
-    # Navigation bar buttons (always present)
-    nav_y = HEIGHT - 55
-    btn_w = WIDTH // 4
-
     def make_nav_handler(page_idx):
         def handler(name, x, y):
             global FORCE_FULL_REFRESH
@@ -476,9 +594,20 @@ def _register_hitboxes(hm: HitboxManager, renderer: DashboardRenderer):
                 print(f"[NAV] Tapped {name} → page {page_idx}")
         return handler
 
+    # If in full-screen photo mode, tap anywhere to exit back to apps page
+    if renderer.current_page == 5:
+        hm.register("photo_exit", 0, 0, WIDTH, HEIGHT, make_nav_handler(4))
+        return
+
+    # Navigation bar buttons (always present)
+    nav_y = HEIGHT - 55
+    plus_w = 55
+    btn_w = (WIDTH - plus_w) // 4
+
     labels = ["nav_overview", "nav_markets", "nav_helm", "nav_tasks"]
     for i, name in enumerate(labels):
         hm.register(name, i * btn_w, nav_y, btn_w, 55, make_nav_handler(i))
+    hm.register("nav_apps", 4 * btn_w, nav_y, plus_w, 55, make_nav_handler(4))
 
     # Page-specific hitboxes
     if renderer.current_page == 3:
@@ -498,6 +627,9 @@ def _register_hitboxes(hm: HitboxManager, renderer: DashboardRenderer):
             # The entire task row is a hitbox (easier to tap)
             hm.register(f"task_{idx}", 20, task_y, WIDTH - 40, 50, make_task_toggle(idx))
             task_y += 65
+    elif renderer.current_page == 4:
+        # APPS page: Photo Frame button
+        hm.register("app_photo", 40, 100, 160, 120, make_nav_handler(5))
 
 
 # ── Data Loading ──────────────────────────────────────────────
@@ -580,6 +712,70 @@ def data_fetch_loop(state: BotState, data_url: str | None, interval: float = 10.
         time.sleep(interval)
 
 
+# ── Google Finance Scraper Thread ──────────────────────────────
+
+def markets_scraper_loop(state: BotState):
+    """
+    Periodically scrape live stock prices from Google Finance.
+    """
+    import requests
+    from bs4 import BeautifulSoup
+    import random
+    import time
+
+    HEADERS = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    
+    while True:
+        new_data = []
+        # Copy the current config so it can be safely iterated
+        current_tickers = list(state.tickers_config)
+        
+        for name, ticker in current_tickers:
+            url = f"https://www.google.com/finance/quote/{ticker}"
+            try:
+                resp = requests.get(url, headers=HEADERS, timeout=10)
+                resp.raise_for_status()
+                soup = BeautifulSoup(resp.text, 'html.parser')
+                
+                # Google changes classes periodically. Try both known classes.
+                div = soup.find("div", class_="YMlKec fxKbKc")
+                if not div:
+                    div = soup.find("div", class_="N6SYTe")
+                
+                if div and div.text:
+                    price = div.text.strip().replace('₹', '').replace('$', '')
+                    new_data.append((name, price, "LIVE"))
+                    print(f"[Markets] {name}: {price}")
+                else:
+                    print(f"[Markets] Could not find price for {name}")
+                    new_data.append((name, "N/A", "ERR"))
+            except Exception as e:
+                print(f"[Markets] Error fetching {name}: {e}")
+                new_data.append((name, "ERR", "ERR"))
+            
+            # small delay between requests to avoid getting banned
+            time.sleep(random.randint(2, 5))
+            
+        state.markets_data = new_data
+        if GLOBAL_RENDER_EVENT:
+            GLOBAL_RENDER_EVENT.set()
+            
+        # Loop based on configured interval
+        elapsed = 0
+        while elapsed < getattr(state, 'ticker_update_interval', 300):
+            if getattr(state, 'force_scraper_wake', False):
+                state.force_scraper_wake = False
+                break
+            time.sleep(1)
+            elapsed += 1
+
 # ── Main ──────────────────────────────────────────────────────
 
 def main():
@@ -627,6 +823,9 @@ def main():
 
     # Start the integrated dashboard HTTP server on port 8080
     threading.Thread(target=start_dashboard_server, daemon=True).start()
+
+    # Start Google Finance Markets Scraper
+    threading.Thread(target=markets_scraper_loop, args=(GLOBAL_RENDERER.state,), daemon=True).start()
 
     # Set up TCP server
     server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

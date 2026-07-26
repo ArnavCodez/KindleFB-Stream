@@ -129,6 +129,18 @@ class BotState:
         # Tasks
         self.tasks: list[tuple[str, bool]] = []  # (text, is_done)
 
+        # Markets Data
+        self.markets_data: list[tuple[str, str, str]] = []
+        self.tickers_config: list[tuple[str, str]] = [
+            ("NIFTY 50", "NIFTY_50:INDEXNSE"),
+            ("RELIANCE", "RELIANCE:NSE"),
+            ("TCS", "TCS:NSE"),
+            ("HDFC BANK", "HDFCBANK:NSE"),
+            ("INFY", "INFY:NSE"),
+            ("SBIN", "SBIN:NSE")
+        ]
+        self.ticker_update_interval = 300 # seconds
+
 
 class DashboardRenderer:
     """Renders the 800x600 grayscale dashboard."""
@@ -138,14 +150,13 @@ class DashboardRenderer:
         self.state = BotState()
 
     def render(self) -> Image.Image:
-        """Render the current page and return an 800x600 grayscale Image."""
-        img = Image.new("L", (WIDTH, HEIGHT), BG_WHITE)
-        draw = ImageDraw.Draw(img)
-
-        # Update time
+        """Render the complete 800x600 UI into a PIL Image."""
         now = datetime.now()
         self.state.time_str = now.strftime("%I:%M %p")
         self.state.date_str = now.strftime("%a, %b %d %Y").upper()
+
+        img = Image.new("L", (WIDTH, HEIGHT), BG_WHITE)
+        draw = ImageDraw.Draw(img)
 
         # Header bar
         self._draw_header(draw)
@@ -159,9 +170,14 @@ class DashboardRenderer:
             self._draw_helm(draw)
         elif self.current_page == 3:
             self._draw_tasks(draw)
+        elif self.current_page == 4:
+            self._draw_apps(draw)
+        elif self.current_page == 5:
+            self._draw_photo(draw)
 
-        # Bottom nav bar
-        self._draw_nav(draw)
+        # Bottom nav bar (except in fullscreen photo mode)
+        if self.current_page != 5:
+            self._draw_nav(draw)
 
         return img
 
@@ -180,7 +196,7 @@ class DashboardRenderer:
     def _draw_header(self, draw: ImageDraw.Draw):
         # Background line
         draw.rectangle([0, 0, WIDTH, 39], fill=BG_WHITE)
-        draw.line([0, 39, WIDTH, 39], fill=FG_BLACK, width=3)
+        draw.line([0, 39, WIDTH, 39], fill=FG_BLACK, width=5)
 
         # Left: date
         draw.text((20, 10), self.state.date_str, fill=FG_BLACK, font=FONT_SMALL_BOLD)
@@ -199,32 +215,48 @@ class DashboardRenderer:
 
     def _draw_nav(self, draw: ImageDraw.Draw):
         nav_y = HEIGHT - 55
-        draw.line([0, nav_y, WIDTH, nav_y], fill=FG_BLACK, width=3)
+        draw.line([0, nav_y, WIDTH, nav_y], fill=FG_BLACK, width=5)
 
         labels = ["OVERVIEW", "MARKETS", "HELM", "TASKS"]
-        btn_w = WIDTH // len(labels)
+        plus_w = 55
+        btn_w = (WIDTH - plus_w) // len(labels)
 
         for i, label in enumerate(labels):
             x = i * btn_w
 
             if i == self.current_page:
-                # Active: inverted (black bg, white text) with a modern rounded tab look
                 draw.rounded_rectangle([x + 2, nav_y + 4, x + btn_w - 2, HEIGHT - 4], radius=8, fill=FG_BLACK)
                 color = BG_WHITE
             else:
                 color = FG_BLACK
 
-            # Vertical separator
             if i > 0:
-                draw.line([x, nav_y + 2, x, HEIGHT], fill=FG_BLACK, width=2)
+                draw.line([x, nav_y + 2, x, HEIGHT], fill=FG_BLACK, width=4)
 
-            # Center the label
             bbox = draw.textbbox((0, 0), label, font=FONT_SMALL_BOLD)
             tw = bbox[2] - bbox[0]
             th = bbox[3] - bbox[1]
             tx = x + (btn_w - tw) // 2
             ty = nav_y + (55 - th) // 2
             draw.text((tx, ty), label, fill=color, font=FONT_SMALL_BOLD)
+
+        # Draw the + button
+        plus_x = len(labels) * btn_w
+        draw.line([plus_x, nav_y + 2, plus_x, HEIGHT], fill=FG_BLACK, width=4)
+        
+        if self.current_page == 4:
+            draw.rounded_rectangle([plus_x + 2, nav_y + 4, WIDTH - 2, HEIGHT - 4], radius=8, fill=FG_BLACK)
+            color = BG_WHITE
+        else:
+            color = FG_BLACK
+            
+        label = "+"
+        bbox = draw.textbbox((0, 0), label, font=FONT_LARGE_BOLD)
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+        tx = plus_x + (plus_w - tw) // 2
+        ty = nav_y + (55 - th) // 2 - 4
+        draw.text((tx, ty), label, fill=color, font=FONT_LARGE_BOLD)
 
     # ── Page 0: Overview ──────────────────────────────────────
 
@@ -237,7 +269,7 @@ class DashboardRenderer:
         draw.text((20, content_top + 5), "PRIMARY INDEX",
                   fill=FG_BLACK, font=FONT_SMALL_BOLD)
         draw.line([20, content_top + 22, divider_x - 30, content_top + 22],
-                  fill=FG_BLACK, width=2)
+                  fill=FG_BLACK, width=4)
 
         draw.text((20, content_top + 30), "NIFTY 50 (NSE)",
                   fill=FG_DARK_GRAY, font=FONT_TINY)
@@ -259,7 +291,7 @@ class DashboardRenderer:
         draw.text((20, commo_y), "COMMODITIES OVERVIEW",
                   fill=FG_BLACK, font=FONT_SMALL_BOLD)
         draw.line([20, commo_y + 17, divider_x - 30, commo_y + 17],
-                  fill=FG_BLACK, width=2)
+                  fill=FG_BLACK, width=4)
 
         # Commodity grid (2x2)
         commodities = [
@@ -279,7 +311,7 @@ class DashboardRenderer:
             by = grid_y[row]
 
             draw.rounded_rectangle([bx, by, bx + 200, by + 80],
-                          radius=10, outline=FG_BLACK, width=2)
+                          radius=10, outline=FG_BLACK, width=4)
             draw.text((bx + 10, by + 8), name,
                       fill=FG_DARK_GRAY, font=FONT_TINY)
             draw.text((bx + 10, by + 25), value,
@@ -289,7 +321,7 @@ class DashboardRenderer:
 
         # Vertical divider
         draw.line([divider_x, content_top, divider_x, content_bottom],
-                  fill=FG_BLACK, width=2)
+                  fill=FG_BLACK, width=4)
 
         # Right column: HELM summary
         rx = divider_x + 20
@@ -302,7 +334,7 @@ class DashboardRenderer:
         draw.text((rx + 15, helm_y + 10), "HELM ALGO",
                   fill=BG_WHITE, font=FONT_SMALL_BOLD)
         draw.line([rx + 15, helm_y + 28, WIDTH - 30, helm_y + 28],
-                  fill=BG_WHITE, width=1)
+                  fill=BG_WHITE, width=3)
 
         draw.text((rx + 15, helm_y + 35), "SESSION P&L",
                   fill=FG_LIGHT_GRAY, font=FONT_TINY)
@@ -317,7 +349,7 @@ class DashboardRenderer:
                   fill=BG_WHITE, font=FONT_MEDIUM_BOLD)
 
         draw.line([rx + 15, helm_y + 145, WIDTH - 30, helm_y + 145],
-                  fill=FG_GRAY, width=1)
+                  fill=FG_GRAY, width=3)
         draw.text((rx + 15, helm_y + 155), "STATUS",
                   fill=FG_LIGHT_GRAY, font=FONT_TINY)
         draw.text((rx + 130, helm_y + 152), "ACTIVE",
@@ -326,7 +358,7 @@ class DashboardRenderer:
         # Weather section
         weather_y = helm_y + helm_h + 25
         draw.line([rx, weather_y, WIDTH - 15, weather_y],
-                  fill=FG_BLACK, width=1)
+                  fill=FG_BLACK, width=3)
 
         temp_str = self.state.weather_temp or "31°C"
         city_str = self.state.weather_city or "Patiala"
@@ -347,19 +379,25 @@ class DashboardRenderer:
         draw.text((20, content_top + 5), "GLOBAL & DOMESTIC MARKETS",
                   fill=FG_BLACK, font=FONT_SMALL_BOLD)
         draw.line([20, content_top + 22, WIDTH - 20, content_top + 22],
-                  fill=FG_BLACK, width=2)
+                  fill=FG_BLACK, width=4)
 
-        tickers = [
-            ("NIFTY 50", "23,767.45", "▲ +112.30"),
-            ("BANKNIFTY", "51,450.10", "▼ -45.20"),
-            ("SENSEX", "78,210.05", "▲ +320.15"),
-            ("CRUDE OIL (MCX)", "6,420.00", "▼ -24.00"),
-            ("GOLD (MCX)", "73,150.00", "▲ +150.00"),
-            ("USD/INR", "83.45", "▬ 0.00"),
-            ("S&P 500 (FUT)", "5,480.25", "▲ +12.50"),
-            ("NASDAQ (FUT)", "19,850.75", "▲ +45.00"),
-            ("VIX (INDIA)", "13.42", "▼ -0.21"),
-        ]
+        if self.state.markets_data:
+            tickers = self.state.markets_data
+        else:
+            tickers = [
+                ("NIFTY 50", "23,767.45", "▲ +112.30"),
+                ("BANKNIFTY", "51,450.10", "▼ -45.20"),
+                ("SENSEX", "78,210.05", "▲ +320.15"),
+                ("CRUDE OIL (MCX)", "6,420.00", "▼ -24.00"),
+                ("GOLD (MCX)", "73,150.00", "▲ +150.00"),
+                ("USD/INR", "83.45", "▬ 0.00"),
+                ("S&P 500 (FUT)", "5,480.25", "▲ +12.50"),
+                ("NASDAQ (FUT)", "19,850.75", "▲ +45.00"),
+                ("VIX (INDIA)", "13.42", "▼ -0.21"),
+            ]
+        
+        # Display max 9 tickers
+        tickers = tickers[:9]
 
         cols = 3
         card_w = (WIDTH - 60) // cols
@@ -375,7 +413,7 @@ class DashboardRenderer:
 
             # Card border with thick top
             draw.rectangle([cx, cy, cx + card_w, cy + card_h],
-                          outline=FG_BLACK, width=2)
+                          outline=FG_BLACK, width=4)
             draw.rectangle([cx, cy, cx + card_w, cy + 6], fill=FG_BLACK)
 
             draw.text((cx + 15, cy + 15), symbol,
@@ -394,7 +432,7 @@ class DashboardRenderer:
         draw.text((20, content_top + 5), "HELM CORE ENGINE",
                   fill=FG_BLACK, font=FONT_SMALL_BOLD)
         draw.line([20, content_top + 22, 300, content_top + 22],
-                  fill=FG_BLACK, width=2)
+                  fill=FG_BLACK, width=4)
         draw.text((20, content_top + 28), "STRATEGY: DELTA NEUTRAL OPTIONS",
                   fill=FG_DARK_GRAY, font=FONT_TINY)
 
@@ -433,7 +471,7 @@ class DashboardRenderer:
             ry = table_y + header_h + idx * row_h
 
             draw.line([table_x, ry + row_h, table_x + table_w, ry + row_h],
-                     fill=FG_BLACK, width=1)
+                     fill=FG_BLACK, width=3)
 
             draw.text((col_x[0], ry + 12), pos.leg.upper(),
                       fill=FG_BLACK, font=FONT_NORMAL)
@@ -453,12 +491,10 @@ class DashboardRenderer:
             draw.text((col_x[5], ry + 12), f"{pos.pnl:+,.0f}",
                       fill=pnl_color, font=FONT_NORMAL)
 
-
-
         # Table border
         table_bottom = table_y + header_h + len(self.state.positions) * row_h
         draw.rectangle([table_x, table_y, table_x + table_w, table_bottom],
-                       outline=FG_BLACK, width=2)
+                       outline=FG_BLACK, width=4)
 
         # Bottom stats
         stat_y = table_bottom + 20
@@ -482,7 +518,7 @@ class DashboardRenderer:
         draw.text((20, content_top + 5), "SYSTEM & OPERATIONAL TASKS",
                   fill=FG_BLACK, font=FONT_SMALL_BOLD)
         draw.line([20, content_top + 22, WIDTH - 20, content_top + 22],
-                  fill=FG_BLACK, width=2)
+                  fill=FG_BLACK, width=4)
 
         if not self.state.tasks:
             draw.text((20, content_top + 50), "No tasks loaded.",
@@ -496,12 +532,12 @@ class DashboardRenderer:
             text_color = FG_GRAY if done else FG_BLACK
 
             draw.rectangle([20, task_y, WIDTH - 20, task_y + 50],
-                          outline=border_color, width=2)
+                          outline=border_color, width=4)
 
             # Checkbox
             cb_x, cb_y = 35, task_y + 12
             draw.rectangle([cb_x, cb_y, cb_x + 26, cb_y + 26],
-                          outline=border_color, width=3)
+                          outline=border_color, width=5)
             if done:
                 draw.rectangle([cb_x + 2, cb_y + 2, cb_x + 24, cb_y + 24],
                               fill=FG_BLACK)
@@ -512,6 +548,48 @@ class DashboardRenderer:
 
             task_y += 65
 
+
+    # ── Page 4: Apps / Extras ─────────────────────────────────
+    
+    def _draw_apps(self, draw: ImageDraw.Draw):
+        self._draw_header(draw)
+        content_top = 48
+        draw.text((20, content_top + 5), "APPS & EXTRAS", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+        draw.line([20, content_top + 28, 150, content_top + 28], fill=FG_BLACK, width=4)
+        
+        # Photo Frame App button
+        draw.rounded_rectangle([40, 100, 200, 220], radius=12, outline=FG_BLACK, width=5)
+        
+        # Draw a little picture icon manually using lines/rects to avoid emoji font issues
+        draw.rectangle([80, 130, 160, 180], outline=FG_BLACK, width=4)
+        draw.polygon([(80, 180), (100, 150), (130, 180)], fill=FG_BLACK)
+        draw.polygon([(110, 180), (140, 140), (160, 180)], fill=FG_BLACK)
+        draw.ellipse([135, 135, 145, 145], fill=FG_BLACK)
+        
+        draw.text((82, 190), "Photo Frame", font=FONT_SMALL_BOLD, fill=FG_BLACK)
+
+    # ── Page 5: Photo Mode ────────────────────────────────────
+    
+    def _draw_photo(self, draw: ImageDraw.Draw):
+        import os
+        if os.path.exists("photo.png"):
+            try:
+                photo = Image.open("photo.png").convert("L")
+                photo = photo.resize((WIDTH, HEIGHT))
+                draw._image.paste(photo, (0, 0))
+                
+                # Small exit button in top left
+                draw.rectangle([0, 0, 80, 40], fill=BG_WHITE, outline=FG_BLACK, width=4)
+                draw.text((15, 8), "EXIT", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+                return
+            except Exception as e:
+                print(f"Failed to load photo.png: {e}")
+                
+        # Fallback if no photo
+        draw.rectangle([0, 0, WIDTH, HEIGHT], fill=BG_WHITE)
+        draw.text((WIDTH//2 - 100, HEIGHT//2), "No Photo Uploaded", fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
+        draw.rectangle([0, 0, 80, 40], fill=BG_WHITE, outline=FG_BLACK, width=4)
+        draw.text((15, 8), "EXIT", fill=FG_BLACK, font=FONT_SMALL_BOLD)
 
 # ── Frame Diffing ─────────────────────────────────────────────
 

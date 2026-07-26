@@ -362,7 +362,9 @@
     <!-- Tab Navigation -->
     <div class="tabs">
         <div class="tab active" data-tab="screen">Screen Mirror</div>
+        <div class="tab" data-tab="tickers">Tickers</div>
         <div class="tab" data-tab="tasks">Tasks</div>
+        <div class="tab" data-tab="photo">Photo</div>
     </div>
 
     <!-- Screen Mirror Tab -->
@@ -383,6 +385,38 @@
                     Live mirroring · 1 Hz refresh
                 </div>
                 <span style="font-size: 12px; color: var(--text-muted);">Click to interact · 800×600</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tickers Tab -->
+    <div id="tab-tickers" class="tab-content">
+        <div class="tasks-section">
+            <div class="tasks-header">
+                <h2>Market Tickers</h2>
+                <div class="tasks-stats" style="display: flex; align-items: center; gap: 15px;">
+                    <div style="font-size: 13px; color: var(--text-muted);">Fetches live prices from Google Finance</div>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <span style="font-size: 13px; color: var(--text-muted);">Update Interval:</span>
+                        <select id="ticker-interval" class="task-input" style="width: auto; padding: 4px 8px;" onchange="setTickerInterval(this.value)">
+                            <option value="60">1 Minute</option>
+                            <option value="300">5 Minutes</option>
+                            <option value="900">15 Minutes</option>
+                            <option value="1800">30 Minutes</option>
+                            <option value="3600">1 Hour</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <form class="task-add-form" onsubmit="addTicker(event)">
+                <input type="text" id="new-ticker-name" class="task-input" placeholder="Display Name (e.g. SENSEX)" autocomplete="off" style="width: 30%;">
+                <input type="text" id="new-ticker-symbol" class="task-input" placeholder="Symbol (e.g. INDEXBOM:SENSEX)" autocomplete="off">
+                <button type="submit" class="btn btn-accent">+ Add</button>
+            </form>
+
+            <div id="ticker-list" class="task-list">
+                <!-- Tickers rendered dynamically -->
             </div>
         </div>
     </div>
@@ -410,6 +444,38 @@
         </div>
     </div>
 
+    <!-- Photo Tab -->
+    <div id="tab-photo" class="tab-content">
+        <div class="tasks-section">
+            <div class="tasks-header">
+                <h2>Photo Upload & Crop</h2>
+                <div class="tasks-stats">
+                    <div style="font-size: 13px; color: var(--text-muted);">Crop and grayscale images for your Kindle</div>
+                </div>
+            </div>
+            <div class="tasks-container" style="display: flex; flex-direction: column; gap: 15px; background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--border);">
+                <input type="file" id="photo-input" accept="image/*" style="padding: 10px; background: var(--bg-secondary); border-radius: 8px; border: 1px solid var(--border); color: var(--text-primary); cursor: pointer;" />
+                <div style="display: flex; gap: 20px; align-items: center;">
+                    <label style="font-size: 14px; font-weight: 500;">
+                        <input type="radio" name="photo-orientation" value="landscape" checked onchange="updateOrientation()"> Landscape
+                    </label>
+                    <label style="font-size: 14px; font-weight: 500;">
+                        <input type="radio" name="photo-orientation" value="portrait" onchange="updateOrientation()"> Portrait
+                    </label>
+                </div>
+                <div style="display: flex; gap: 20px; align-items: center;">
+                    <label style="font-size: 14px; font-weight: 500;">Zoom: <input type="range" id="photo-zoom" min="0.1" max="5" step="0.05" value="1" disabled style="width: 200px; vertical-align: middle; margin-left: 10px;"></label>
+                    <span style="color: var(--text-muted); font-size: 13px;">Drag image on canvas to pan</span>
+                </div>
+                <div id="photo-canvas-container" style="width: 100%; max-width: 800px; border: 2px dashed var(--border); border-radius: 8px; overflow: hidden; background: #000; display: flex; justify-content: center; align-items: center; position: relative;">
+                    <!-- The canvas internal size is 800x600, but styled to be responsive -->
+                    <canvas id="photo-canvas" width="800" height="600" style="width: 100%; height: auto; cursor: grab; display: block;"></canvas>
+                </div>
+                <button class="btn" id="photo-upload-btn" onclick="uploadPhoto()" disabled style="align-self: flex-start; padding: 12px 24px;">Upload to Kindle</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // ── Tab Switching ──────────────────────────────────
         document.querySelectorAll('.tab').forEach(tab => {
@@ -420,6 +486,7 @@
                 document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
 
                 if (tab.dataset.tab === 'tasks') fetchTasks();
+                if (tab.dataset.tab === 'tickers') fetchTickers();
             });
         });
 
@@ -493,7 +560,7 @@
 
         function rebootKindle() {
             if (confirm('Are you sure you want to reboot the Kindle?')) {
-                fetch('/reboot', { method: 'POST' })
+                fetch('/restart', { method: 'POST' })
                     .then(() => alert('Reboot command sent!'))
                     .catch(() => alert('Error sending reboot command.'));
             }
@@ -634,6 +701,253 @@
 
         // Initial load
         fetchTasks();
+        // ── Tickers ────────────────────────────────────────
+        async function fetchTickers() {
+            try {
+                const res = await fetch('/tickers');
+                const tickers = await res.json();
+                const list = document.getElementById('ticker-list');
+                list.innerHTML = '';
+                
+                tickers.forEach(t => {
+                    const el = document.createElement('div');
+                    el.className = 'task-item';
+                    
+                    el.innerHTML = `
+                        <div class="task-text">
+                            <strong>${escHtml(t.name)}</strong>
+                            <span style="color: var(--text-muted); font-size: 12px; margin-left: 8px;">${escHtml(t.symbol)}</span>
+                        </div>
+                        <div style="font-weight: bold; color: var(--accent); margin-right: 15px;">
+                            ${t.price ? escHtml(t.price) : '...'}
+                        </div>
+                        <div class="task-actions">
+                            <button class="btn btn-danger btn-sm" onclick="deleteTicker(${t.id})">Delete</button>
+                        </div>
+                    `;
+                    list.appendChild(el);
+                });
+            } catch (e) {
+                console.error("Failed to fetch tickers", e);
+            }
+        }
+
+        async function addTicker(e) {
+            e.preventDefault();
+            const inputName = document.getElementById('new-ticker-name');
+            const inputSymbol = document.getElementById('new-ticker-symbol');
+            const name = inputName.value.trim();
+            const symbol = inputSymbol.value.trim();
+            if (!name || !symbol) return;
+            
+            try {
+                await fetch('/add_ticker', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({name, symbol})
+                });
+                inputName.value = '';
+                inputSymbol.value = '';
+                fetchTickers();
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function deleteTicker(id) {
+            try {
+                await fetch('/delete_ticker', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({id})
+                });
+                fetchTickers();
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function fetchTickerInterval() {
+            try {
+                const res = await fetch('/settings/ticker_interval');
+                const data = await res.json();
+                document.getElementById('ticker-interval').value = data.interval;
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function setTickerInterval(val) {
+            try {
+                await fetch('/settings/ticker_interval', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({interval: parseInt(val)})
+                });
+            } catch (err) {
+                console.error(err);
+            }
+        }
+        
+        // Fetch initial interval
+        fetchTickerInterval();
+
+        // ── Photo Cropper ──────────────────────────────────
+        let photoImg = null;
+        let photoScale = 1;
+        let photoX = 0;
+        let photoY = 0;
+        let isDragging = false;
+        let startDragX = 0;
+        let startDragY = 0;
+
+        const photoInput = document.getElementById('photo-input');
+        const photoCanvas = document.getElementById('photo-canvas');
+        const photoCtx = photoCanvas.getContext('2d', {willReadFrequently: true});
+        const photoZoom = document.getElementById('photo-zoom');
+        const photoUploadBtn = document.getElementById('photo-upload-btn');
+
+        photoInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(ev) {
+                    photoImg = new Image();
+                    photoImg.onload = function() {
+                        const scaleX = photoCanvas.width / photoImg.width;
+                        const scaleY = photoCanvas.height / photoImg.height;
+                        photoScale = Math.max(scaleX, scaleY);
+                        photoZoom.value = photoScale;
+                        photoZoom.disabled = false;
+                        photoUploadBtn.disabled = false;
+                        
+                        photoX = (photoCanvas.width - (photoImg.width * photoScale)) / 2;
+                        photoY = (photoCanvas.height - (photoImg.height * photoScale)) / 2;
+                        drawPhotoCanvas();
+                    };
+                    photoImg.src = ev.target.result;
+                };
+                reader.readAsDataURL(e.target.files[0]);
+            }
+        });
+
+        photoZoom.addEventListener('input', (e) => {
+            if (!photoImg) return;
+            const oldScale = photoScale;
+            photoScale = parseFloat(e.target.value);
+            
+            const cx = 400; const cy = 300;
+            photoX = cx - (cx - photoX) * (photoScale / oldScale);
+            photoY = cy - (cy - photoY) * (photoScale / oldScale);
+            
+            drawPhotoCanvas();
+        });
+
+        photoCanvas.addEventListener('mousedown', (e) => {
+            if (!photoImg) return;
+            isDragging = true;
+            // Get mouse position relative to canvas internal coordinates
+            const rect = photoCanvas.getBoundingClientRect();
+            const scaleX = 800 / rect.width;
+            const scaleY = 600 / rect.height;
+            const mx = (e.clientX - rect.left) * scaleX;
+            const my = (e.clientY - rect.top) * scaleY;
+            
+            startDragX = mx - photoX;
+            startDragY = my - photoY;
+            photoCanvas.style.cursor = 'grabbing';
+        });
+        photoCanvas.addEventListener('mousemove', (e) => {
+            if (!isDragging || !photoImg) return;
+            const rect = photoCanvas.getBoundingClientRect();
+            const scaleX = 800 / rect.width;
+            const scaleY = 600 / rect.height;
+            const mx = (e.clientX - rect.left) * scaleX;
+            const my = (e.clientY - rect.top) * scaleY;
+            
+            photoX = mx - startDragX;
+            photoY = my - startDragY;
+            drawPhotoCanvas();
+        });
+        window.addEventListener('mouseup', () => { isDragging = false; if (photoImg) photoCanvas.style.cursor = 'grab'; });
+
+        function drawPhotoCanvas() {
+            if (!photoImg) return;
+            const w = photoCanvas.width;
+            const h = photoCanvas.height;
+            photoCtx.fillStyle = '#ffffff';
+            photoCtx.fillRect(0, 0, w, h);
+            photoCtx.drawImage(photoImg, photoX, photoY, photoImg.width * photoScale, photoImg.height * photoScale);
+            
+            const imgData = photoCtx.getImageData(0, 0, w, h);
+            const data = imgData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const luma = 0.2126 * data[i] + 0.7152 * data[i+1] + 0.0722 * data[i+2];
+                data[i] = data[i+1] = data[i+2] = luma;
+            }
+            photoCtx.putImageData(imgData, 0, 0);
+        }
+
+        function updateOrientation() {
+            const isPortrait = document.querySelector('input[name="photo-orientation"]:checked').value === 'portrait';
+            const container = document.getElementById('photo-canvas-container');
+            if (isPortrait) {
+                photoCanvas.width = 600;
+                photoCanvas.height = 800;
+                container.style.maxWidth = '600px';
+            } else {
+                photoCanvas.width = 800;
+                photoCanvas.height = 600;
+                container.style.maxWidth = '800px';
+            }
+            if (photoImg) {
+                // Reset scale and position
+                const scaleX = photoCanvas.width / photoImg.width;
+                const scaleY = photoCanvas.height / photoImg.height;
+                photoScale = Math.max(scaleX, scaleY);
+                photoZoom.value = photoScale;
+                photoX = (photoCanvas.width - (photoImg.width * photoScale)) / 2;
+                photoY = (photoCanvas.height - (photoImg.height * photoScale)) / 2;
+                drawPhotoCanvas();
+            }
+        }
+
+        function uploadPhoto() {
+            if (!photoImg) return;
+            const isPortrait = document.querySelector('input[name="photo-orientation"]:checked').value === 'portrait';
+            
+            let b64 = '';
+            if (isPortrait) {
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = 800;
+                tempCanvas.height = 600;
+                const tempCtx = tempCanvas.getContext('2d');
+                // Rotate 90 degrees clockwise for Kindle
+                tempCtx.translate(800, 0);
+                tempCtx.rotate(90 * Math.PI / 180);
+                tempCtx.drawImage(photoCanvas, 0, 0);
+                b64 = tempCanvas.toDataURL('image/png');
+            } else {
+                b64 = photoCanvas.toDataURL('image/png');
+            }
+            
+            photoUploadBtn.disabled = true;
+            photoUploadBtn.innerText = "Uploading...";
+            fetch('/upload_photo', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: b64 })
+            }).then(r => r.json())
+              .then(res => {
+                  alert('Photo uploaded and sent to Kindle!');
+                  photoUploadBtn.disabled = false;
+                  photoUploadBtn.innerText = "Upload to Kindle";
+              }).catch(err => {
+                  alert('Error uploading photo: ' + err);
+                  photoUploadBtn.disabled = false;
+                  photoUploadBtn.innerText = "Upload to Kindle";
+              });
+        }
+
     </script>
 </body>
 </html>
