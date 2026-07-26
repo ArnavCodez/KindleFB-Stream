@@ -18,6 +18,7 @@ layout from the original HTML mockup:
 """
 
 import time
+from pilmoji import Pilmoji
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont
 
@@ -87,6 +88,7 @@ FONT_NORMAL_BOLD = _load_font_bold(21)
 FONT_MEDIUM_BOLD = _load_font_bold(26)
 FONT_LARGE_BOLD  = _load_font_bold(34)
 FONT_HUGE_BOLD   = _load_font_bold(52)
+FONT_MASSIVE_BOLD = _load_font_bold(72)
 
 
 # ── Data Structures ───────────────────────────────────────────
@@ -137,7 +139,11 @@ class BotState:
             ("TCS", "TCS:NSE"),
             ("HDFC BANK", "HDFCBANK:NSE"),
             ("INFY", "INFY:NSE"),
-            ("SBIN", "SBIN:NSE")
+            ("SBIN", "SBIN:NSE"),
+            ("CLW00:NYMEX", "CLW00:NYMEX"),
+            ("GCW00:COMEX", "GCW00:COMEX"),
+            ("SIW00:COMEX", "SIW00:COMEX"),
+            ("USD-INR", "USD-INR")
         ]
         self.ticker_update_interval = 300 # seconds
 
@@ -163,7 +169,7 @@ class DashboardRenderer:
 
         # Page content
         if self.current_page == 0:
-            self._draw_overview(draw)
+            self._draw_overview(draw, img)
         elif self.current_page == 1:
             self._draw_markets(draw)
         elif self.current_page == 2:
@@ -260,7 +266,7 @@ class DashboardRenderer:
 
     # ── Page 0: Overview ──────────────────────────────────────
 
-    def _draw_overview(self, draw: ImageDraw.Draw):
+    def _draw_overview(self, draw: ImageDraw.Draw, img=None):
         content_top = 48
         content_bottom = HEIGHT - 60
         divider_x = 490
@@ -268,37 +274,38 @@ class DashboardRenderer:
         # Left column: Primary Index
         draw.text((20, content_top + 5), "PRIMARY INDEX",
                   fill=FG_BLACK, font=FONT_SMALL_BOLD)
-        draw.line([20, content_top + 22, divider_x - 30, content_top + 22],
+        draw.line([20, content_top + 28, divider_x - 30, content_top + 28],
                   fill=FG_BLACK, width=4)
 
-        draw.text((20, content_top + 30), "NIFTY 50 (NSE)",
-                  fill=FG_DARK_GRAY, font=FONT_TINY)
+        draw.text((20, content_top + 35), "NIFTY 50 (NSE)",
+                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
 
         nifty_str = f"{self.state.nifty_ltp:,.2f}"
-        draw.text((20, content_top + 45), nifty_str,
-                  fill=FG_BLACK, font=FONT_HUGE_BOLD)
+        draw.text((20, content_top + 50), nifty_str,
+                  fill=FG_BLACK, font=FONT_MASSIVE_BOLD)
 
         # Change indicator
         if self.state.nifty_change >= 0:
-            change_str = f"▲ +{self.state.nifty_change:,.2f} ({self.state.nifty_change_pct:+.2f}%)"
+            change_str = f"▲ +{self.state.nifty_change:,.2f}    ({self.state.nifty_change_pct:+.2f}%)"
         else:
-            change_str = f"▼ {self.state.nifty_change:,.2f} ({self.state.nifty_change_pct:.2f}%)"
-        draw.text((20, content_top + 95), change_str,
+            change_str = f"▼ {self.state.nifty_change:,.2f}    ({self.state.nifty_change_pct:.2f}%)"
+        draw.text((20, content_top + 130), change_str,
                   fill=FG_BLACK, font=FONT_NORMAL_BOLD)
 
         # Commodities section
-        commo_y = content_top + 140
+        commo_y = content_top + 175
         draw.text((20, commo_y), "COMMODITIES OVERVIEW",
                   fill=FG_BLACK, font=FONT_SMALL_BOLD)
         draw.line([20, commo_y + 17, divider_x - 30, commo_y + 17],
                   fill=FG_BLACK, width=4)
 
-        # Commodity grid (2x2)
+        # Commodity grid (2x2) - Dynamic from state
+        prices = {n: p for (n, p, _) in self.state.markets_data}
         commodities = [
-            ("CRUDE OIL", "6,420", "▼ -24.00"),
-            ("GOLD (10g)", "73,150", "▲ +150.00"),
-            ("SILVER (1kg)", "91,400", "▲ +300.00"),
-            ("USD / INR", "83.45", "▬ 0.00"),
+            ("[🛢] CRUDE WTI", prices.get("CLW00:NYMEX", "6,420"), "▬"),
+            ("[🪙] GOLD", prices.get("GCW00:COMEX", "73,150"), "▬"),
+            ("[✨] SILVER", prices.get("SIW00:COMEX", "91,400"), "▬"),
+            ("[💵] USD INR", prices.get("USD-INR", "83.45"), "▬"),
         ]
 
         grid_x = [20, 240]
@@ -312,8 +319,11 @@ class DashboardRenderer:
 
             draw.rounded_rectangle([bx, by, bx + 200, by + 80],
                           radius=10, outline=FG_BLACK, width=4)
-            draw.text((bx + 10, by + 8), name,
-                      fill=FG_DARK_GRAY, font=FONT_TINY)
+            if img:
+                with Pilmoji(img) as pilmoji:
+                    pilmoji.text((bx + 10, by + 8), name, fill=FG_BLACK, font=FONT_SMALL_BOLD)
+            else:
+                draw.text((bx + 10, by + 8), name, fill=FG_BLACK, font=FONT_SMALL_BOLD)
             draw.text((bx + 10, by + 25), value,
                       fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
             draw.text((bx + 10, by + 55), change,
@@ -369,7 +379,7 @@ class DashboardRenderer:
         draw.text((rx + 55, weather_y + 12), temp_str,
                   fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
         draw.text((rx + 55, weather_y + 38), f"{city_str} • {aqi_str}",
-                  fill=FG_DARK_GRAY, font=FONT_TINY)
+                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
 
     # ── Page 1: Markets ───────────────────────────────────────
 
@@ -434,7 +444,7 @@ class DashboardRenderer:
         draw.line([20, content_top + 22, 300, content_top + 22],
                   fill=FG_BLACK, width=4)
         draw.text((20, content_top + 28), "STRATEGY: DELTA NEUTRAL OPTIONS",
-                  fill=FG_DARK_GRAY, font=FONT_TINY)
+                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
 
         # Session PnL (right aligned)
         pnl_str = f"+₹{self.state.session_pnl:,.2f}"
@@ -446,7 +456,7 @@ class DashboardRenderer:
         bbox2 = draw.textbbox((0, 0), "TOTAL REALIZED", font=FONT_TINY)
         tw2 = bbox2[2] - bbox2[0]
         draw.text((WIDTH - 20 - tw2, content_top + 38), "TOTAL REALIZED",
-                  fill=FG_DARK_GRAY, font=FONT_TINY)
+                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
 
         # Positions table
         table_y = content_top + 60
@@ -474,18 +484,18 @@ class DashboardRenderer:
                      fill=FG_BLACK, width=3)
 
             draw.text((col_x[0], ry + 12), pos.leg.upper(),
-                      fill=FG_BLACK, font=FONT_NORMAL)
+                      fill=FG_BLACK, font=FONT_NORMAL_BOLD)
 
             # Shorten symbol for display
             sym_short = pos.symbol.replace("NIFTY", "N").replace("28JUL26", "")
             draw.text((col_x[1], ry + 12), sym_short,
-                      fill=FG_BLACK, font=FONT_NORMAL)
+                      fill=FG_BLACK, font=FONT_NORMAL_BOLD)
             draw.text((col_x[2], ry + 12), str(pos.qty),
-                      fill=FG_BLACK, font=FONT_NORMAL)
+                      fill=FG_BLACK, font=FONT_NORMAL_BOLD)
             draw.text((col_x[3], ry + 12), f"{pos.entry:.2f}",
-                      fill=FG_BLACK, font=FONT_NORMAL)
+                      fill=FG_BLACK, font=FONT_NORMAL_BOLD)
             draw.text((col_x[4], ry + 12), f"{pos.ltp:.2f}",
-                      fill=FG_BLACK, font=FONT_NORMAL)
+                      fill=FG_BLACK, font=FONT_NORMAL_BOLD)
 
             pnl_color = FG_BLACK
             draw.text((col_x[5], ry + 12), f"{pos.pnl:+,.0f}",
@@ -506,7 +516,7 @@ class DashboardRenderer:
 
         sx = 20
         for label, value in stats:
-            draw.text((sx, stat_y), label, fill=FG_DARK_GRAY, font=FONT_TINY)
+            draw.text((sx, stat_y), label, fill=FG_BLACK, font=FONT_SMALL_BOLD)
             draw.text((sx, stat_y + 15), value, fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
             sx += 250
 
