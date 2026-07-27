@@ -948,6 +948,50 @@
               });
         }
 
+        function addDeadLine(axis) {
+            const el = document.getElementById(axis === 'x' ? 'dead-x-input' : 'dead-y-input');
+            const val = parseInt(el.value);
+            if (isNaN(val)) return;
+            fetch('/add_dead', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({axis: axis, val: val})
+            }).then(() => {
+                el.value = '';
+                loadHardware();
+            });
+        }
+        function clearHardware() {
+            fetch('/clear_hardware', {method: 'POST'}).then(() => loadHardware());
+        }
+        function loadHardware() {
+            fetch('/get_hardware').then(r => r.json()).then(data => {
+                const list = document.getElementById('hardware-list');
+                list.innerHTML = `Dead X columns: ${data.dead_x.join(', ') || 'None'}<br>Dead Y rows: ${data.dead_y.join(', ') || 'None'}`;
+            });
+        }
+
+        // Initialize hardware data on load
+        loadHardware();
     </script>
+
+    <div class="card">
+        <h2>Hardware Calibration (Dead Pixels)</h2>
+        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+            <input type="number" id="dead-x-input" placeholder="Dead X coord" class="task-input">
+            <button onclick="addDeadLine('x')" class="add-btn">Add X Line</button>
+        </div>
+        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+            <input type="number" id="dead-y-input" placeholder="Dead Y coord" class="task-input">
+            <button onclick="addDeadLine('y')" class="add-btn">Add Y Line</button>
+        </div>
+        <div style="margin-bottom: 15px;">
+            <button onclick="clearHardware()" style="padding: 10px; background: #e74c3c; color: white; border: none; border-radius: 6px; cursor: pointer;">Clear All</button>
+        </div>
+        <div id="hardware-list" style="font-family: monospace; background: #f8f9fa; padding: 10px; border-radius: 6px;">
+            Loading...
+        </div>
+    </div>
 </body>
+
 </html>

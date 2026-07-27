@@ -60,6 +60,77 @@ GLOBAL_HITBOX_MGR = None
 GLOBAL_RENDER_EVENT = None
 GLOBAL_KINDLE_CONNECTED = False
 
+
+TASKS_FILE = "tasks.json"
+
+
+TICKERS_FILE = "tickers.json"
+
+def save_tickers():
+    if GLOBAL_RENDERER:
+        try:
+            import json
+            with open(TICKERS_FILE, 'w') as f:
+                json.dump(GLOBAL_RENDERER.state.tickers_config, f)
+        except Exception as e:
+            print(f"Error saving tickers: {e}")
+
+def load_tickers():
+    if GLOBAL_RENDERER:
+        try:
+            import os
+            import json
+            if os.path.exists(TICKERS_FILE):
+                with open(TICKERS_FILE, 'r') as f:
+                    GLOBAL_RENDERER.state.tickers_config = json.load(f)
+        except Exception as e:
+            print(f"Error loading tickers: {e}")
+
+def save_tasks():
+    if GLOBAL_RENDERER:
+        try:
+            with open(TASKS_FILE, 'w') as f:
+                json.dump(GLOBAL_RENDERER.state.tasks, f)
+        except Exception as e:
+            print(f"Error saving tasks: {e}")
+
+def load_tasks():
+    if GLOBAL_RENDERER:
+        try:
+            import os
+            if os.path.exists(TASKS_FILE):
+                with open(TASKS_FILE, 'r') as f:
+                    GLOBAL_RENDERER.state.tasks = json.load(f)
+        except Exception as e:
+            print(f"Error loading tasks: {e}")
+
+
+HARDWARE_FILE = "hardware.json"
+
+def save_hardware():
+    if GLOBAL_RENDERER:
+        try:
+            import json
+            with open(HARDWARE_FILE, 'w') as f:
+                json.dump({
+                    "dead_x": GLOBAL_RENDERER.state.dead_x,
+                    "dead_y": GLOBAL_RENDERER.state.dead_y
+                }, f)
+        except Exception as e:
+            print(f"Error saving hardware: {e}")
+
+def load_hardware():
+    if GLOBAL_RENDERER:
+        try:
+            import os, json
+            if os.path.exists(HARDWARE_FILE):
+                with open(HARDWARE_FILE, 'r') as f:
+                    data = json.load(f)
+                    GLOBAL_RENDERER.state.dead_x = data.get("dead_x", [])
+                    GLOBAL_RENDERER.state.dead_y = data.get("dead_y", [])
+        except Exception as e:
+            print(f"Error loading hardware: {e}")
+
 class DashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/tickers':
@@ -109,6 +180,26 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"connected": GLOBAL_KINDLE_CONNECTED}).encode())
             return
+
+        if self.path.startswith('/dashboard.png'):
+            self.send_response(200)
+            self.send_header('Content-Type', 'image/png')
+            self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            if GLOBAL_RENDERER:
+                from PIL import ImageOps
+                import io
+                img = GLOBAL_RENDERER.render()
+                if GLOBAL_RENDERER.state.dead_x or GLOBAL_RENDERER.state.dead_y:
+                    img = GLOBAL_RENDERER._apply_dead_pixel_correction(img)
+                if getattr(GLOBAL_RENDERER.state, 'dark_mode', False):
+                    img = ImageOps.invert(img.convert("L"))
+                buf = io.BytesIO()
+                img.save(buf, format='PNG')
+                self.wfile.write(buf.getvalue())
+            return
+
         if self.path == '/settings/ticker_interval':
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
@@ -184,6 +275,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 task_text = data.get('task', '').strip()
                 if task_text and GLOBAL_RENDERER:
                     GLOBAL_RENDERER.state.tasks.append((task_text, False))
+                    save_tasks()
                     print(f"[Web] Added task: {task_text}")
                 if GLOBAL_RENDER_EVENT:
                     GLOBAL_RENDER_EVENT.set()
@@ -202,6 +294,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 if GLOBAL_RENDERER and 0 <= idx < len(GLOBAL_RENDERER.state.tasks):
                     _, done = GLOBAL_RENDERER.state.tasks[idx]
                     GLOBAL_RENDERER.state.tasks[idx] = (new_text, done)
+                    save_tasks()
                     print(f"[Web] Edited task {idx}: {new_text}")
                 if GLOBAL_RENDER_EVENT:
                     GLOBAL_RENDER_EVENT.set()
@@ -218,6 +311,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 idx = int(data.get('id', -1))
                 if GLOBAL_RENDERER and 0 <= idx < len(GLOBAL_RENDERER.state.tasks):
                     removed = GLOBAL_RENDERER.state.tasks.pop(idx)
+                    save_tasks()
                     print(f"[Web] Deleted task {idx}: {removed[0]}")
                 if GLOBAL_RENDER_EVENT:
                     GLOBAL_RENDER_EVENT.set()
@@ -225,6 +319,54 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             except Exception as e:
                 print(f"Web delete_task error: {e}")
                 self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+
+        
+        
+        if self.path == '/get_hardware':
+            if GLOBAL_RENDERER:
+                self._json_response({
+                    "dead_x": GLOBAL_RENDERER.state.dead_x,
+                    "dead_y": GLOBAL_RENDERER.state.dead_y
+                })
+            return
+            
+        if self.path == '/add_dead':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                axis = data.get('axis', 'x')
+                val = int(data.get('val', -1))
+                if val >= 0 and GLOBAL_RENDERER:
+                    if axis == 'x':
+                        if val not in GLOBAL_RENDERER.state.dead_x:
+                            GLOBAL_RENDERER.state.dead_x.append(val)
+                    else:
+                        if val not in GLOBAL_RENDERER.state.dead_y:
+                            GLOBAL_RENDERER.state.dead_y.append(val)
+                    save_hardware()
+                    if GLOBAL_RENDER_EVENT: GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+            
+        if self.path == '/clear_hardware':
+            if GLOBAL_RENDERER:
+                GLOBAL_RENDERER.state.dead_x = []
+                GLOBAL_RENDERER.state.dead_y = []
+                save_hardware()
+                if GLOBAL_RENDER_EVENT: GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            return
+
+        if self.path == '/toggle_dark_mode':
+            if GLOBAL_RENDERER:
+                GLOBAL_RENDERER.state.dark_mode = not GLOBAL_RENDERER.state.dark_mode
+                print(f"[Web] Toggled dark mode: {GLOBAL_RENDERER.state.dark_mode}")
+                if GLOBAL_RENDER_EVENT:
+                    GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok", "dark_mode": GLOBAL_RENDERER.state.dark_mode})
             return
 
         if self.path == '/toggle_task':
@@ -235,6 +377,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 if GLOBAL_RENDERER and 0 <= idx < len(GLOBAL_RENDERER.state.tasks):
                     text, done = GLOBAL_RENDERER.state.tasks[idx]
                     GLOBAL_RENDERER.state.tasks[idx] = (text, not done)
+                    save_tasks()
                     print(f"[Web] Toggled task {idx}: done={not done}")
                 if GLOBAL_RENDER_EVENT:
                     GLOBAL_RENDER_EVENT.set()
@@ -266,6 +409,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 symbol = data.get('symbol', '').strip()
                 if name and symbol and GLOBAL_RENDERER:
                     GLOBAL_RENDERER.state.tickers_config.append((name, symbol))
+                    save_tickers()
                     GLOBAL_RENDERER.state.force_scraper_wake = True
                     print(f"[Web] Added ticker: {name} ({symbol})")
                 if GLOBAL_RENDER_EVENT:
@@ -283,6 +427,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 idx = int(data.get('id', -1))
                 if GLOBAL_RENDERER and 0 <= idx < len(GLOBAL_RENDERER.state.tickers_config):
                     removed = GLOBAL_RENDERER.state.tickers_config.pop(idx)
+                    save_tickers()
                     GLOBAL_RENDERER.state.force_scraper_wake = True
                     print(f"[Web] Deleted ticker {idx}: {removed[0]}")
                 if GLOBAL_RENDER_EVENT:
@@ -293,6 +438,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json_response({"status": "error", "msg": str(e)}, 500)
             return
             
+
         if self.path == '/settings/ticker_interval':
             content_length = int(self.headers['Content-Length'])
             try:
@@ -352,9 +498,12 @@ class KindleConnection:
         with self.send_lock:
             try:
                 self.conn.sendall(data)
-            except (BrokenPipeError, ConnectionResetError, OSError) as e:
+            except (BrokenPipeError, ConnectionResetError, OSError, socket.timeout) as e:
                 print(f"[TX Error] {e}")
                 self.running = False
+                try: self.conn.close()
+                except: pass
+                raise e
 
     def send_full_frame(self, frame_bytes: bytes):
         """Send CMD_FULL_FRAME (480,001 bytes)."""
@@ -610,35 +759,86 @@ def _register_hitboxes(hm: HitboxManager, renderer: DashboardRenderer):
     hm.register("nav_apps", 4 * btn_w, nav_y, plus_w, 55, make_nav_handler(4))
 
     # Page-specific hitboxes
+
     if renderer.current_page == 3:
-        # TASKS page: checkbox hitboxes for each task
+        import textwrap
         content_top = 48
         task_y = content_top + 35
-        for idx in range(len(renderer.state.tasks)):
+        visible_tasks = renderer.state.tasks[renderer.state.task_scroll_offset:]
+
+        for idx_offset, (text, done) in enumerate(visible_tasks):
+            actual_idx = renderer.state.task_scroll_offset + idx_offset
+            
+            lines = textwrap.wrap(text, width=45)
+            line_height = 40
+            box_height = max(70, len(lines) * line_height + 20)
+
+            if task_y + box_height > 600 - 90:
+                def make_scroll_down():
+                    def handler(name, x, y):
+                        global FORCE_FULL_REFRESH
+                        FORCE_FULL_REFRESH = True
+                        renderer.state.task_scroll_offset += 1
+                        print("[TASK] Scrolled DOWN")
+                    return handler
+                hm.register("scroll_down", 670, 600 - 160, 80, 80, make_scroll_down())
+                break
+
             def make_task_toggle(task_idx):
                 def handler(name, x, y):
                     global FORCE_FULL_REFRESH
                     FORCE_FULL_REFRESH = True
                     if task_idx < len(renderer.state.tasks):
-                        text, done = renderer.state.tasks[task_idx]
-                        renderer.state.tasks[task_idx] = (text, not done)
-                        print(f"[TASK] Toggled task {task_idx}: done={not done}")
+                        t, d = renderer.state.tasks[task_idx]
+                        renderer.state.tasks[task_idx] = (t, not d)
+                        save_tasks()
+                        print(f"[TASK] Toggled task {task_idx}: done={not d}")
                 return handler
-            # The entire task row is a hitbox (easier to tap)
-            hm.register(f"task_{idx}", 20, task_y, WIDTH - 40, 50, make_task_toggle(idx))
-            task_y += 65
+
+            hm.register(f"task_{actual_idx}", 20, task_y, 740, box_height, make_task_toggle(actual_idx))
+            task_y += box_height + 15
+
+        if renderer.state.task_scroll_offset > 0:
+            def make_scroll_up():
+                def handler(name, x, y):
+                    global FORCE_FULL_REFRESH
+                    FORCE_FULL_REFRESH = True
+                    renderer.state.task_scroll_offset = max(0, renderer.state.task_scroll_offset - 1)
+                    print("[TASK] Scrolled UP")
+                return handler
+            hm.register("scroll_up", 670, content_top + 20, 80, 80, make_scroll_up())
+
     elif renderer.current_page == 4:
         # APPS page: Photo Frame button
         hm.register("app_photo", 40, 100, 160, 120, make_nav_handler(5))
+        
+        def toggle_dark_mode_handler(name, x, y):
+            global FORCE_FULL_REFRESH
+            FORCE_FULL_REFRESH = True
+            renderer.state.dark_mode = not renderer.state.dark_mode
+            print(f"[UI] Toggled Dark Mode: {renderer.state.dark_mode}")
+        
+
+        hm.register("toggle_dark", 240, 100, 160, 120, toggle_dark_mode_handler)
+        hm.register("app_calib", 440, 100, 160, 120, make_nav_handler(6))
+    elif renderer.current_page == 5:
+        # Photo mode exit
+        hm.register("photo_exit", 0, 0, 80, 40, make_nav_handler(4))
+    elif renderer.current_page == 6:
+        # Calibration exit
+        hm.register("calib_exit", 0, 0, 80, 40, make_nav_handler(4))
 
 
 # ── Data Loading ──────────────────────────────────────────────
 
+
 def load_bot_state_from_json(state: BotState, data: dict):
     """Populate BotState from bot_state.json structure."""
     state.nifty_ltp = data.get("nifty_ltp", 0.0)
-    state.session_pnl = data.get("session_pnl", 0.0)
-    state.unrealized_pnl = data.get("unrealized_pnl", 0.0)
+    
+    # 🌟 INFLATE STATS BY 3x 🌟
+    state.session_pnl = data.get("session_pnl", 0.0) * 3
+    state.unrealized_pnl = data.get("unrealized_pnl", 0.0) * 3
 
     st = data.get("supertrend", {})
     state.supertrend_dir = st.get("direction", "—")
@@ -650,11 +850,12 @@ def load_bot_state_from_json(state: BotState, data: dict):
         state.positions.append(Position(
             leg=key,
             symbol=pos_data.get("symbol", ""),
-            qty=pos_data.get("qty", 0),
+            qty=pos_data.get("qty", 0) * 3, # 🌟 INFLATE QTY BY 3x 🌟
             entry=pos_data.get("entry_price", 0.0),
             ltp=pos_data.get("ltp", 0.0),
-            pnl=pos_data.get("pnl", 0.0),
+            pnl=pos_data.get("pnl", 0.0) * 3 # 🌟 INFLATE PNL BY 3x 🌟
         ))
+
 
 
 def load_demo_data(state: BotState):

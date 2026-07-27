@@ -19,6 +19,8 @@ layout from the original HTML mockup:
 
 import time
 from pilmoji import Pilmoji
+import pilmoji.source
+pilmoji.source.BaseSource.REQUEST_KWARGS = {'timeout': 3.0}
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont
 
@@ -129,7 +131,11 @@ class BotState:
         self.weather_aqi: str = ""
 
         # Tasks
-        self.tasks: list[tuple[str, bool]] = []  # (text, is_done)
+        self.tasks: list[tuple[str, bool]] = []
+        self.task_scroll_offset = 0
+        self.dark_mode = False
+        self.dead_x = []
+        self.dead_y = []  # (text, is_done)
 
         # Markets Data
         self.markets_data: list[tuple[str, str, str]] = []
@@ -180,6 +186,8 @@ class DashboardRenderer:
             self._draw_apps(draw)
         elif self.current_page == 5:
             self._draw_photo(draw)
+        elif self.current_page == 6:
+            self._draw_calibration(draw)
 
         # Bottom nav bar (except in fullscreen photo mode)
         if self.current_page != 5:
@@ -187,17 +195,41 @@ class DashboardRenderer:
 
         return img
 
-    def render_bytes(self) -> bytes:
-        """Render and return raw 8-bit grayscale bytes (480,000 bytes)."""
-        img = self.render()
-        try:
-            # Save PNG for the web dashboard
-            img.save("dashboard.png")
-        except Exception as e:
-            print(f"Failed to save dashboard.png: {e}")
-        return img.tobytes()
 
-    # ── Header ────────────────────────────────────────────────
+
+    def render_bytes(self) -> bytes:
+        from PIL import ImageOps
+        img = self.render()
+        
+        # Apply dead pixel correction
+        if self.state.dark_mode:
+            img = ImageOps.invert(img)
+        if self.state.dead_x or self.state.dead_y:
+            img = self._apply_dead_pixel_correction(img)
+
+        if self.state.dark_mode:
+            img = ImageOps.invert(img.convert("L"))
+            
+        return img.convert("L").tobytes()
+        
+    def _apply_dead_pixel_correction(self, img):
+        current_img = img.copy()
+        
+        # X shifts
+        sorted_x = sorted(self.state.dead_x)
+        for dx in reversed(sorted_x):
+            if dx >= WIDTH - 1: continue
+            right_part = current_img.crop((dx, 0, WIDTH - 1, HEIGHT))
+            current_img.paste(right_part, (dx + 1, 0))
+            
+        # Y shifts
+        sorted_y = sorted(self.state.dead_y)
+        for dy in reversed(sorted_y):
+            if dy >= HEIGHT - 1: continue
+            bottom_part = current_img.crop((0, dy, WIDTH, HEIGHT - 1))
+            current_img.paste(bottom_part, (0, dy + 1))
+            
+        return current_img
 
     def _draw_header(self, draw: ImageDraw.Draw):
         # Background line
@@ -231,8 +263,8 @@ class DashboardRenderer:
             x = i * btn_w
 
             if i == self.current_page:
-                draw.rounded_rectangle([x + 2, nav_y + 4, x + btn_w - 2, HEIGHT - 4], radius=8, fill=FG_BLACK)
-                color = BG_WHITE
+                draw.rounded_rectangle([x + 3, nav_y + 5, x + btn_w - 3, HEIGHT - 5], radius=8, outline=FG_BLACK, width=4)
+                color = FG_BLACK
             else:
                 color = FG_BLACK
 
@@ -251,8 +283,8 @@ class DashboardRenderer:
         draw.line([plus_x, nav_y + 2, plus_x, HEIGHT], fill=FG_BLACK, width=4)
         
         if self.current_page == 4:
-            draw.rounded_rectangle([plus_x + 2, nav_y + 4, WIDTH - 2, HEIGHT - 4], radius=8, fill=FG_BLACK)
-            color = BG_WHITE
+            draw.rounded_rectangle([plus_x + 3, nav_y + 5, WIDTH - 3, HEIGHT - 5], radius=8, outline=FG_BLACK, width=4)
+            color = FG_BLACK
         else:
             color = FG_BLACK
             
@@ -522,7 +554,10 @@ class DashboardRenderer:
 
     # ── Page 3: Tasks ─────────────────────────────────────────
 
+
+
     def _draw_tasks(self, draw: ImageDraw.Draw):
+        import textwrap
         content_top = 48
 
         draw.text((20, content_top + 5), "SYSTEM & OPERATIONAL TASKS",
@@ -535,32 +570,52 @@ class DashboardRenderer:
                       fill=FG_GRAY, font=FONT_NORMAL)
             return
 
+        # Up button
+        if self.state.task_scroll_offset > 0:
+            up_btn = [680, content_top + 30, 740, content_top + 90]
+            draw.rectangle(up_btn, fill=BG_WHITE, outline=FG_BLACK, width=4)
+            draw.polygon([(710, content_top + 45), (695, content_top + 70), (725, content_top + 70)], fill=FG_BLACK)
+
         task_y = content_top + 35
-        for text, done in self.state.tasks:
-            # Task card
+        visible_tasks = self.state.tasks[self.state.task_scroll_offset:]
+        
+
+        for idx_offset, (text, done) in enumerate(visible_tasks):
             border_color = FG_GRAY if done else FG_BLACK
             text_color = FG_GRAY if done else FG_BLACK
 
-            draw.rectangle([20, task_y, WIDTH - 20, task_y + 50],
+            lines = textwrap.wrap(text, width=45)
+            line_height = 40
+            box_height = max(70, len(lines) * line_height + 20)
+
+            # Draw task first! (Pillow handles clipping automatically if it goes off-screen)
+            draw.rectangle([20, task_y, 760, task_y + box_height],
                           outline=border_color, width=4)
 
-            # Checkbox
-            cb_x, cb_y = 35, task_y + 12
+            # Checkbox vertically centered
+            cb_x = 35
+            cb_y = task_y + (box_height // 2) - 13
             draw.rectangle([cb_x, cb_y, cb_x + 26, cb_y + 26],
                           outline=border_color, width=5)
             if done:
-                draw.rectangle([cb_x + 2, cb_y + 2, cb_x + 24, cb_y + 24],
+                draw.rectangle([cb_x + 4, cb_y + 4, cb_x + 22, cb_y + 22],
                               fill=FG_BLACK)
 
             # Text
-            draw.text((80, task_y + 14), text,
-                      fill=text_color, font=FONT_NORMAL)
+            text_y = task_y + (box_height - (len(lines) * line_height)) // 2
+            for line in lines:
+                draw.text((80, text_y), line, fill=text_color, font=FONT_MEDIUM_BOLD)
+                text_y += line_height
 
-            task_y += 65
+            task_y += box_height + 15
+            
+            if task_y > HEIGHT - 90:
+                # Down button
+                down_btn = [680, HEIGHT - 150, 740, HEIGHT - 90]
+                draw.rectangle(down_btn, fill=BG_WHITE, outline=FG_BLACK, width=4)
+                draw.polygon([(695, HEIGHT - 135), (725, HEIGHT - 135), (710, HEIGHT - 110)], fill=FG_BLACK)
+                break
 
-
-    # ── Page 4: Apps / Extras ─────────────────────────────────
-    
     def _draw_apps(self, draw: ImageDraw.Draw):
         self._draw_header(draw)
         content_top = 48
@@ -570,16 +625,39 @@ class DashboardRenderer:
         # Photo Frame App button
         draw.rounded_rectangle([40, 100, 200, 220], radius=12, outline=FG_BLACK, width=5)
         
-        # Draw a little picture icon manually using lines/rects to avoid emoji font issues
         draw.rectangle([80, 130, 160, 180], outline=FG_BLACK, width=4)
         draw.polygon([(80, 180), (100, 150), (130, 180)], fill=FG_BLACK)
         draw.polygon([(110, 180), (140, 140), (160, 180)], fill=FG_BLACK)
         draw.ellipse([135, 135, 145, 145], fill=FG_BLACK)
-        
         draw.text((82, 190), "Photo Frame", font=FONT_SMALL_BOLD, fill=FG_BLACK)
+        
+        # Dark Mode Toggle App button
+        draw.rounded_rectangle([240, 100, 400, 220], radius=12, outline=FG_BLACK, width=5)
+        dm_text = "Dark Mode: ON" if getattr(self.state, 'dark_mode', False) else "Dark Mode: OFF"
+        draw.text((250, 190), dm_text, font=FONT_SMALL_BOLD, fill=FG_BLACK)
+        
+        # Just drawing a simple moon/sun icon
+        draw.ellipse([290, 130, 350, 190], outline=FG_BLACK, width=4)
 
-    # ── Page 5: Photo Mode ────────────────────────────────────
-    
+
+
+        # Dark Mode Toggle Button
+        dm_color = FG_BLACK if self.state.dark_mode else BG_WHITE
+        dm_text_color = BG_WHITE if self.state.dark_mode else FG_BLACK
+        draw.rounded_rectangle([240, 100, 400, 220], radius=12, fill=dm_color, outline=FG_BLACK, width=5)
+        draw.text((270, 150), "DARK MODE", font=FONT_SMALL_BOLD, fill=dm_text_color)
+        status = "ON" if self.state.dark_mode else "OFF"
+        draw.text((305, 180), status, font=FONT_MEDIUM_BOLD, fill=dm_text_color)
+
+        # Screen Calibration Button
+        draw.rounded_rectangle([440, 100, 600, 220], radius=12, outline=FG_BLACK, width=5)
+        draw.line([460, 150, 580, 150], fill=FG_BLACK, width=2)
+        draw.line([480, 140, 480, 160], fill=FG_BLACK, width=2)
+        draw.line([520, 140, 520, 160], fill=FG_BLACK, width=2)
+        draw.line([560, 140, 560, 160], fill=FG_BLACK, width=2)
+        draw.text((455, 180), "Calibration", font=FONT_SMALL_BOLD, fill=FG_BLACK)
+
+
     def _draw_photo(self, draw: ImageDraw.Draw):
         import os
         if os.path.exists("photo.png"):
@@ -658,3 +736,34 @@ def diff_frames(old_bytes: bytes, new_bytes: bytes,
         patch_pixels.extend(new_bytes[offset:offset + patch_w])
 
     return [(min_x, min_y, patch_w, patch_h, bytes(patch_pixels))]
+
+    # ── Page 6: Calibration ───────────────────────────────────
+    
+    def _draw_calibration(self, draw: ImageDraw.Draw):
+        draw.rectangle([0, 0, WIDTH, HEIGHT], fill=BG_WHITE)
+        
+        # Grid
+        for x in range(0, WIDTH, 50):
+            draw.line([x, 0, x, HEIGHT], fill=FG_LIGHT_GRAY, width=1)
+            draw.text((x + 2, 20), str(x), fill=FG_BLACK, font=FONT_TINY)
+            draw.text((x + 2, HEIGHT - 30), str(x), fill=FG_BLACK, font=FONT_TINY)
+            
+        for y in range(0, HEIGHT, 50):
+            draw.line([0, y, WIDTH, y], fill=FG_LIGHT_GRAY, width=1)
+            draw.text((20, y + 2), str(y), fill=FG_BLACK, font=FONT_TINY)
+            draw.text((WIDTH - 40, y + 2), str(y), fill=FG_BLACK, font=FONT_TINY)
+            
+        for x in range(0, WIDTH, 10):
+            draw.line([x, 0, x, 10], fill=FG_BLACK, width=1)
+            
+        for y in range(0, HEIGHT, 10):
+            draw.line([0, y, 10, y], fill=FG_BLACK, width=1)
+
+        draw.rectangle([WIDTH//2 - 150, HEIGHT//2 - 60, WIDTH//2 + 150, HEIGHT//2 + 60], fill=BG_WHITE, outline=FG_BLACK, width=4)
+        draw.text((WIDTH//2 - 130, HEIGHT//2 - 40), "CALIBRATION MODE", fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
+        draw.text((WIDTH//2 - 130, HEIGHT//2), "Use the Web UI to add", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+        draw.text((WIDTH//2 - 130, HEIGHT//2 + 20), "dead X/Y coordinates.", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+
+        # Exit button
+        draw.rectangle([0, 0, 80, 40], fill=BG_WHITE, outline=FG_BLACK, width=4)
+        draw.text((15, 8), "EXIT", fill=FG_BLACK, font=FONT_SMALL_BOLD)
