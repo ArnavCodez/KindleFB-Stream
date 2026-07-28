@@ -132,10 +132,19 @@ class BotState:
 
         # Tasks
         self.tasks: list[tuple[str, bool]] = []
+        self.settings = {
+            'helm_url': 'http://15.206.68.18:6620/Live_Data/bot_state.json',
+            'helm_interval': 10.0,
+            'helm_show_nifty': True,
+            'helm_show_pnl': True,
+            'helm_show_positions': True
+        }
         self.task_scroll_offset = 0
         self.dark_mode = False
         self.dead_x = []
         self.dead_y = []  # (text, is_done)
+        self.preview_x = -1
+        self.preview_y = -1
 
         # Markets Data
         self.markets_data: list[tuple[str, str, str]] = []
@@ -193,6 +202,12 @@ class DashboardRenderer:
         if self.current_page != 5:
             self._draw_nav(draw)
 
+        # Draw calibration reference lines if active
+        if self.state.preview_x >= 0:
+            draw.line([self.state.preview_x, 0, self.state.preview_x, HEIGHT], fill=FG_BLACK, width=2)
+        if self.state.preview_y >= 0:
+            draw.line([0, self.state.preview_y, WIDTH, self.state.preview_y], fill=FG_BLACK, width=2)
+
         return img
 
 
@@ -202,15 +217,18 @@ class DashboardRenderer:
         img = self.render()
         
         # Apply dead pixel correction
-        if self.state.dark_mode:
-            img = ImageOps.invert(img)
         if self.state.dead_x or self.state.dead_y:
             img = self._apply_dead_pixel_correction(img)
 
+        # Force ultra-high contrast (pure black / pure white)
+        # Any pixel slightly darker than white becomes pitch black.
+        # This removes fuzzy anti-aliasing gray edges and makes e-ink text incredibly sharp.
+        img = img.convert("L").point(lambda x: 0 if x < 200 else 255, mode="L")
+
         if self.state.dark_mode:
-            img = ImageOps.invert(img.convert("L"))
+            img = ImageOps.invert(img)
             
-        return img.convert("L").tobytes()
+        return img.tobytes()
         
     def _apply_dead_pixel_correction(self, img):
         current_img = img.copy()
@@ -327,8 +345,8 @@ class DashboardRenderer:
         # Commodities section
         commo_y = content_top + 175
         draw.text((20, commo_y), "COMMODITIES OVERVIEW",
-                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
-        draw.line([20, commo_y + 17, divider_x - 30, commo_y + 17],
+                  fill=FG_BLACK, font=FONT_NORMAL_BOLD)
+        draw.line([20, commo_y + 25, divider_x - 30, commo_y + 25],
                   fill=FG_BLACK, width=4)
 
         # Commodity grid (2x2) - Dynamic from state
@@ -341,7 +359,7 @@ class DashboardRenderer:
         ]
 
         grid_x = [20, 240]
-        grid_y = [commo_y + 25, commo_y + 115]
+        grid_y = [commo_y + 35, commo_y + 125]
 
         for idx, (name, value, change) in enumerate(commodities):
             col = idx % 2
@@ -374,26 +392,26 @@ class DashboardRenderer:
         draw.rounded_rectangle([rx, helm_y, WIDTH - 15, helm_y + helm_h], radius=15, fill=FG_BLACK)
 
         draw.text((rx + 15, helm_y + 10), "HELM ALGO",
-                  fill=BG_WHITE, font=FONT_SMALL_BOLD)
-        draw.line([rx + 15, helm_y + 28, WIDTH - 30, helm_y + 28],
+                  fill=BG_WHITE, font=FONT_NORMAL_BOLD)
+        draw.line([rx + 15, helm_y + 35, WIDTH - 30, helm_y + 35],
                   fill=BG_WHITE, width=3)
 
-        draw.text((rx + 15, helm_y + 35), "SESSION P&L",
-                  fill=FG_LIGHT_GRAY, font=FONT_TINY)
+        draw.text((rx + 15, helm_y + 45), "SESSION P&L",
+                  fill=BG_WHITE, font=FONT_TINY)
         pnl_str = f"+₹{self.state.session_pnl:,.0f}"
-        draw.text((rx + 15, helm_y + 50), pnl_str,
+        draw.text((rx + 15, helm_y + 60), pnl_str,
                   fill=BG_WHITE, font=FONT_LARGE_BOLD)
 
-        draw.text((rx + 15, helm_y + 90), "UNREALIZED",
-                  fill=FG_LIGHT_GRAY, font=FONT_TINY)
+        draw.text((rx + 15, helm_y + 100), "UNREALIZED",
+                  fill=BG_WHITE, font=FONT_TINY)
         unr_str = f"+₹{self.state.unrealized_pnl:,.0f}"
-        draw.text((rx + 15, helm_y + 105), unr_str,
+        draw.text((rx + 15, helm_y + 115), unr_str,
                   fill=BG_WHITE, font=FONT_MEDIUM_BOLD)
 
         draw.line([rx + 15, helm_y + 145, WIDTH - 30, helm_y + 145],
-                  fill=FG_GRAY, width=3)
+                  fill=FG_BLACK, width=3)
         draw.text((rx + 15, helm_y + 155), "STATUS",
-                  fill=FG_LIGHT_GRAY, font=FONT_TINY)
+                  fill=FG_BLACK, font=FONT_TINY)
         draw.text((rx + 130, helm_y + 152), "ACTIVE",
                   fill=BG_WHITE, font=FONT_NORMAL_BOLD)
 
@@ -419,8 +437,8 @@ class DashboardRenderer:
         content_top = 48
 
         draw.text((20, content_top + 5), "GLOBAL & DOMESTIC MARKETS",
-                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
-        draw.line([20, content_top + 22, WIDTH - 20, content_top + 22],
+                  fill=FG_BLACK, font=FONT_NORMAL_BOLD)
+        draw.line([20, content_top + 30, WIDTH - 20, content_top + 30],
                   fill=FG_BLACK, width=4)
 
         if self.state.markets_data:
@@ -475,22 +493,31 @@ class DashboardRenderer:
                   fill=FG_BLACK, font=FONT_SMALL_BOLD)
         draw.line([20, content_top + 22, 300, content_top + 22],
                   fill=FG_BLACK, width=4)
-        draw.text((20, content_top + 28), "STRATEGY: DELTA NEUTRAL OPTIONS",
-                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
+                  
+        if self.state.settings.get('helm_show_nifty', True):
+            draw.text((20, content_top + 28), f"STRATEGY: DELTA NEUTRAL | NIFTY: {self.state.nifty_ltp:,.2f}",
+                      fill=FG_BLACK, font=FONT_SMALL_BOLD)
+        else:
+            draw.text((20, content_top + 28), "STRATEGY: DELTA NEUTRAL OPTIONS",
+                      fill=FG_BLACK, font=FONT_SMALL_BOLD)
 
         # Session PnL (right aligned)
-        pnl_str = f"+₹{self.state.session_pnl:,.2f}"
-        bbox = draw.textbbox((0, 0), pnl_str, font=FONT_LARGE_BOLD)
-        tw = bbox[2] - bbox[0]
-        draw.text((WIDTH - 20 - tw, content_top + 5), pnl_str,
-                  fill=FG_BLACK, font=FONT_LARGE_BOLD)
+        if self.state.settings.get('helm_show_pnl', True):
+            pnl_str = f"{'+' if self.state.session_pnl >= 0 else ''}₹{self.state.session_pnl:,.2f}"
+            bbox = draw.textbbox((0, 0), pnl_str, font=FONT_LARGE_BOLD)
+            tw = bbox[2] - bbox[0]
+            draw.text((WIDTH - 20 - tw, content_top + 5), pnl_str,
+                      fill=FG_BLACK, font=FONT_LARGE_BOLD)
 
-        bbox2 = draw.textbbox((0, 0), "TOTAL REALIZED", font=FONT_TINY)
-        tw2 = bbox2[2] - bbox2[0]
-        draw.text((WIDTH - 20 - tw2, content_top + 38), "TOTAL REALIZED",
-                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
+            bbox2 = draw.textbbox((0, 0), "TOTAL REALIZED", font=FONT_TINY)
+            tw2 = bbox2[2] - bbox2[0]
+            draw.text((WIDTH - 20 - tw2, content_top + 38), "TOTAL REALIZED",
+                      fill=FG_BLACK, font=FONT_SMALL_BOLD)
 
         # Positions table
+        if not self.state.settings.get('helm_show_positions', True):
+            return
+
         table_y = content_top + 60
         table_x = 10
         table_w = WIDTH - 20
@@ -560,14 +587,14 @@ class DashboardRenderer:
         import textwrap
         content_top = 48
 
-        draw.text((20, content_top + 5), "SYSTEM & OPERATIONAL TASKS",
-                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
-        draw.line([20, content_top + 22, WIDTH - 20, content_top + 22],
+        draw.text((20, content_top + 5), "TASKS",
+                  fill=FG_BLACK, font=FONT_NORMAL_BOLD)
+        draw.line([20, content_top + 30, WIDTH - 20, content_top + 30],
                   fill=FG_BLACK, width=4)
 
         if not self.state.tasks:
             draw.text((20, content_top + 50), "No tasks loaded.",
-                      fill=FG_GRAY, font=FONT_NORMAL)
+                      fill=FG_BLACK, font=FONT_NORMAL)
             return
 
         # Up button
@@ -576,13 +603,13 @@ class DashboardRenderer:
             draw.rectangle(up_btn, fill=BG_WHITE, outline=FG_BLACK, width=4)
             draw.polygon([(710, content_top + 45), (695, content_top + 70), (725, content_top + 70)], fill=FG_BLACK)
 
-        task_y = content_top + 35
+        task_y = content_top + 50
         visible_tasks = self.state.tasks[self.state.task_scroll_offset:]
         
 
         for idx_offset, (text, done) in enumerate(visible_tasks):
-            border_color = FG_GRAY if done else FG_BLACK
-            text_color = FG_GRAY if done else FG_BLACK
+            border_color = FG_BLACK
+            text_color = FG_BLACK
 
             lines = textwrap.wrap(text, width=45)
             line_height = 40
@@ -605,6 +632,8 @@ class DashboardRenderer:
             text_y = task_y + (box_height - (len(lines) * line_height)) // 2
             for line in lines:
                 draw.text((80, text_y), line, fill=text_color, font=FONT_MEDIUM_BOLD)
+                if done:
+                    draw.line([80, text_y + 20, 80 + FONT_MEDIUM_BOLD.getlength(line), text_y + 20], fill=FG_BLACK, width=4)
                 text_y += line_height
 
             task_y += box_height + 15

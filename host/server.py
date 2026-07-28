@@ -131,6 +131,29 @@ def load_hardware():
         except Exception as e:
             print(f"Error loading hardware: {e}")
 
+
+SETTINGS_FILE = "bot_settings.json"
+
+def save_settings():
+    if GLOBAL_RENDERER:
+        try:
+            import json
+            with open(SETTINGS_FILE, 'w') as f:
+                json.dump(GLOBAL_RENDERER.state.settings, f)
+        except Exception as e:
+            print(f"Error saving settings: {e}")
+
+def load_settings():
+    if GLOBAL_RENDERER:
+        try:
+            import os, json
+            if os.path.exists(SETTINGS_FILE):
+                with open(SETTINGS_FILE, 'r') as f:
+                    data = json.load(f)
+                    GLOBAL_RENDERER.state.settings.update(data)
+        except Exception as e:
+            print(f"Error loading settings: {e}")
+
 class DashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/tickers':
@@ -331,6 +354,25 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 })
             return
             
+        
+        if self.path == '/get_bot_settings':
+            if GLOBAL_RENDERER:
+                self._json_response(GLOBAL_RENDERER.state.settings)
+            return
+            
+        if self.path == '/save_bot_settings':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                if GLOBAL_RENDERER:
+                    GLOBAL_RENDERER.state.settings.update(data)
+                    save_settings()
+                    if GLOBAL_RENDER_EVENT: GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+
         if self.path == '/add_dead':
             content_length = int(self.headers['Content-Length'])
             try:
@@ -351,6 +393,33 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 self._json_response({"status": "error", "msg": str(e)}, 500)
             return
             
+        if self.path == '/preview_calibration':
+            content_length = int(self.headers['Content-Length'])
+            try:
+                data = json.loads(self.rfile.read(content_length))
+                axis = data.get('axis', '')
+                val = data.get('val', '')
+                if val == '':
+                    val = -1
+                else:
+                    val = int(val)
+                    
+                if GLOBAL_RENDERER:
+                    if axis == 'x':
+                        GLOBAL_RENDERER.state.preview_x = val
+                        GLOBAL_RENDERER.state.preview_y = -1
+                    elif axis == 'y':
+                        GLOBAL_RENDERER.state.preview_y = val
+                        GLOBAL_RENDERER.state.preview_x = -1
+                    else:
+                        GLOBAL_RENDERER.state.preview_x = -1
+                        GLOBAL_RENDERER.state.preview_y = -1
+                    if GLOBAL_RENDER_EVENT: GLOBAL_RENDER_EVENT.set()
+                self._json_response({"status": "ok"})
+            except Exception as e:
+                self._json_response({"status": "error", "msg": str(e)}, 500)
+            return
+
         if self.path == '/clear_hardware':
             if GLOBAL_RENDERER:
                 GLOBAL_RENDERER.state.dead_x = []
@@ -850,10 +919,10 @@ def load_bot_state_from_json(state: BotState, data: dict):
         state.positions.append(Position(
             leg=key,
             symbol=pos_data.get("symbol", ""),
-            qty=pos_data.get("qty", 0) * 3, # 🌟 INFLATE QTY BY 3x 🌟
+            qty=pos_data.get("qty", 0),
             entry=pos_data.get("entry_price", 0.0),
             ltp=pos_data.get("ltp", 0.0),
-            pnl=pos_data.get("pnl", 0.0) * 3 # 🌟 INFLATE PNL BY 3x 🌟
+            pnl=pos_data.get("pnl", 0.0)
         ))
 
 
@@ -889,18 +958,21 @@ def load_demo_data(state: BotState):
 
 # ── Data Fetching Thread ─────────────────────────────────────
 
-def data_fetch_loop(state: BotState, data_url: str | None, interval: float = 10.0):
+def data_fetch_loop(state: BotState, _data_url: str | None, _interval: float = 10.0):
     """
-    Periodically fetch fresh data from the VPS endpoint.
-    If no URL is provided, demo data is used.
+    Periodically fetch fresh data from the configured VPS endpoint.
     """
-    if not data_url:
-        load_demo_data(state)
-        return  # Demo mode, no loop needed
-
     import urllib.request
 
     while True:
+        data_url = state.settings.get('helm_url', 'http://15.206.68.18:6620/Live_Data/bot_state.json')
+        interval = state.settings.get('helm_interval', 10.0)
+        
+        if not data_url:
+            load_demo_data(state)
+            time.sleep(interval)
+            continue
+
         try:
             req = urllib.request.Request(data_url, headers={"User-Agent": "KindleFB-Stream/0.1"})
             with urllib.request.urlopen(req, timeout=5) as resp:
@@ -914,6 +986,29 @@ def data_fetch_loop(state: BotState, data_url: str | None, interval: float = 10.
 
 
 # ── Google Finance Scraper Thread ──────────────────────────────
+
+def weather_scraper_loop(state):
+    import urllib.request
+    import json
+    import time
+    while True:
+        try:
+            weather_req = urllib.request.urlopen("https://wttr.in/Patiala?format=j1", timeout=10)
+            weather_data = json.loads(weather_req.read().decode())
+            temp = weather_data['current_condition'][0]['temp_C']
+            state.weather_temp = f"{temp}°C"
+            state.weather_city = "Patiala"
+
+            aqi_req = urllib.request.urlopen("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=30.3398&longitude=76.3869&current=european_aqi", timeout=10)
+            aqi_data = json.loads(aqi_req.read().decode())
+            aqi = aqi_data['current']['european_aqi']
+            state.weather_aqi = f"AQI {aqi}"
+            print(f"[Weather] Patiala: {temp}°C, AQI {aqi}")
+        except Exception as e:
+            print(f"[Weather] Error updating weather: {e}")
+        
+        # Update once every 30 minutes
+        time.sleep(1800)
 
 def markets_scraper_loop(state: BotState):
     """
@@ -1010,23 +1105,29 @@ def main():
     GLOBAL_HITBOX_MGR = HitboxManager()
     GLOBAL_RENDER_EVENT = threading.Event()
 
+    # Load all persistent data
+    load_settings()
+    load_hardware()
+    load_tasks()
+    load_tickers()
+
     # Load initial data
-    if args.data_url:
-        # Start data fetch thread
-        fetch_thread = threading.Thread(
-            target=data_fetch_loop,
-            args=(GLOBAL_RENDERER.state, args.data_url, args.interval),
-            daemon=True
-        )
-        fetch_thread.start()
-    else:
-        load_demo_data(GLOBAL_RENDERER.state)
+    # Always start data fetch thread so we can stream dynamic URLs
+    fetch_thread = threading.Thread(
+        target=data_fetch_loop,
+        args=(GLOBAL_RENDERER.state, args.data_url, args.interval),
+        daemon=True
+    )
+    fetch_thread.start()
 
     # Start the integrated dashboard HTTP server on port 8080
     threading.Thread(target=start_dashboard_server, daemon=True).start()
 
     # Start Google Finance Markets Scraper
     threading.Thread(target=markets_scraper_loop, args=(GLOBAL_RENDERER.state,), daemon=True).start()
+
+    # Start Weather & AQI Scraper
+    threading.Thread(target=weather_scraper_loop, args=(GLOBAL_RENDERER.state,), daemon=True).start()
 
     # Set up TCP server
     server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

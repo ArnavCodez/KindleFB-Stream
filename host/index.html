@@ -365,6 +365,8 @@
         <div class="tab" data-tab="tickers">Tickers</div>
         <div class="tab" data-tab="tasks">Tasks</div>
         <div class="tab" data-tab="photo">Photo</div>
+        <div class="tab" data-tab="helm">HELM</div>
+        <div class="tab" data-tab="calibration">Calibration</div>
     </div>
 
     <!-- Screen Mirror Tab -->
@@ -471,10 +473,96 @@
                     <!-- The canvas internal size is 800x600, but styled to be responsive -->
                     <canvas id="photo-canvas" width="800" height="600" style="width: 100%; height: auto; cursor: grab; display: block;"></canvas>
                 </div>
-                <button class="btn" id="photo-upload-btn" onclick="uploadPhoto()" disabled style="align-self: flex-start; padding: 12px 24px;">Upload to Kindle</button>
+                <button class="btn btn-accent" id="photo-upload-btn" onclick="uploadPhoto()" disabled style="align-self: flex-start; padding: 12px 24px;">Upload to Kindle</button>
             </div>
         </div>
     </div>
+
+    <!-- HELM Tab -->
+    <div id="tab-helm" class="tab-content">
+        <div class="tasks-section">
+            <div class="tasks-header">
+                <h2>HELM Configuration</h2>
+                <div class="tasks-stats">
+                    <div style="font-size: 13px; color: var(--text-muted);">Configure algorithmic data streaming</div>
+                </div>
+            </div>
+            <div class="tasks-container" style="background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--border);">
+                <div style="display: flex; flex-direction: column; gap: 15px; margin-bottom: 20px;">
+                    <div>
+                        <label style="font-size: 12px; color: var(--text-secondary); margin-bottom: 5px; display: block;">Data Source URL</label>
+                        <input type="text" id="helm-url" placeholder="HELM Data URL" class="task-input" style="width: 100%;">
+                    </div>
+                    <div>
+                        <label style="font-size: 12px; color: var(--text-secondary); margin-bottom: 5px; display: block;">Polling Interval (in seconds)</label>
+                        <input type="number" id="helm-interval" placeholder="10.0" class="task-input" style="width: 200px;">
+                    </div>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; border-top: 1px solid var(--border); padding-top: 15px;">
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                        <input type="checkbox" id="helm-show-nifty" class="task-checkbox"> Show NIFTY LTP
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                        <input type="checkbox" id="helm-show-pnl" class="task-checkbox"> Show Session PnL
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                        <input type="checkbox" id="helm-show-positions" class="task-checkbox"> Show Positions Table
+                    </label>
+                </div>
+                <button class="btn btn-accent" onclick="saveBotSettings()">Save HELM Settings</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Calibration Tab -->
+    <div id="tab-calibration" class="tab-content">
+        <div class="tasks-section">
+            <div class="tasks-header">
+                <h2>Hardware Calibration</h2>
+                <div class="tasks-stats">
+                    <div style="font-size: 13px; color: var(--text-muted);">Fix dead pixel lines on the e-ink screen</div>
+                </div>
+            </div>
+            <div class="tasks-container" style="background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--border);">
+                
+                <div style="margin-bottom: 25px; padding-bottom: 25px; border-bottom: 1px dashed var(--border);">
+                    <h3 style="margin-top: 0; font-size: 14px; margin-bottom: 15px;">Preview Line / Find Coordinate</h3>
+                    <div style="display: flex; flex-direction: column; gap: 15px;">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <span style="width: 20px; text-align: center; font-weight: bold;">X</span>
+                            <input type="range" id="preview-x-slider" min="0" max="800" value="0" style="flex: 1;" oninput="setPreview('x', this.value)">
+                            <button class="btn btn-secondary btn-sm" style="padding: 2px 8px;" onclick="adjustPreview('x', -1)">-</button>
+                            <input type="number" id="preview-x-input" class="task-input" style="width: 60px; text-align: center; padding: 4px;" oninput="setPreview('x', this.value)" placeholder="0">
+                            <button class="btn btn-secondary btn-sm" style="padding: 2px 8px;" onclick="adjustPreview('x', 1)">+</button>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <span style="width: 20px; text-align: center; font-weight: bold;">Y</span>
+                            <input type="range" id="preview-y-slider" min="0" max="600" value="0" style="flex: 1;" oninput="setPreview('y', this.value)">
+                            <button class="btn btn-secondary btn-sm" style="padding: 2px 8px;" onclick="adjustPreview('y', -1)">-</button>
+                            <input type="number" id="preview-y-input" class="task-input" style="width: 60px; text-align: center; padding: 4px;" oninput="setPreview('y', this.value)" placeholder="0">
+                            <button class="btn btn-secondary btn-sm" style="padding: 2px 8px;" onclick="adjustPreview('y', 1)">+</button>
+                        </div>
+                        <button class="btn btn-danger btn-sm" style="align-self: flex-start; margin-top: 5px;" onclick="clearPreview()">Hide Preview Line</button>
+                    </div>
+                </div>
+
+                <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                    <input type="number" id="dead-x-input" placeholder="Dead X coord" class="task-input" style="width: 150px;">
+                    <button class="btn btn-accent" onclick="addDeadLine('x')">Add X Line</button>
+                </div>
+                <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+                    <input type="number" id="dead-y-input" placeholder="Dead Y coord" class="task-input" style="width: 150px;">
+                    <button class="btn btn-accent" onclick="addDeadLine('y')">Add Y Line</button>
+                </div>
+                
+                <div id="hardware-list" style="font-family: monospace; background: var(--bg-secondary); padding: 15px; border-radius: 6px; border: 1px solid var(--border); margin-bottom: 15px; color: var(--text-secondary);">
+                    Loading...
+                </div>
+                <button class="btn btn-danger" onclick="clearHardware()">Clear All Dead Lines</button>
+            </div>
+        </div>
+    </div>
+
 
     <script>
         // ── Tab Switching ──────────────────────────────────
@@ -948,6 +1036,33 @@
               });
         }
 
+        
+        function loadBotSettings() {
+            fetch('/get_bot_settings').then(r => r.json()).then(data => {
+                document.getElementById('helm-url').value = data.helm_url || '';
+                document.getElementById('helm-interval').value = data.helm_interval || 10.0;
+                document.getElementById('helm-show-nifty').checked = data.helm_show_nifty !== false;
+                document.getElementById('helm-show-pnl').checked = data.helm_show_pnl !== false;
+                document.getElementById('helm-show-positions').checked = data.helm_show_positions !== false;
+            });
+        }
+        function saveBotSettings() {
+            const data = {
+                helm_url: document.getElementById('helm-url').value,
+                helm_interval: parseFloat(document.getElementById('helm-interval').value) || 10.0,
+                helm_show_nifty: document.getElementById('helm-show-nifty').checked,
+                helm_show_pnl: document.getElementById('helm-show-pnl').checked,
+                helm_show_positions: document.getElementById('helm-show-positions').checked
+            };
+            fetch('/save_bot_settings', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(data)
+            }).then(() => {
+                alert('HELM settings saved!');
+            });
+        }
+
         function addDeadLine(axis) {
             const el = document.getElementById(axis === 'x' ? 'dead-x-input' : 'dead-y-input');
             const val = parseInt(el.value);
@@ -958,12 +1073,56 @@
                 body: JSON.stringify({axis: axis, val: val})
             }).then(() => {
                 el.value = '';
-                loadHardware();
+                loadHardware(); loadBotSettings();
             });
         }
         function clearHardware() {
-            fetch('/clear_hardware', {method: 'POST'}).then(() => loadHardware());
+            fetch('/clear_hardware', { method: 'POST' })
+                .then(r => r.json())
+                .then(data => {
+                    loadHardware();
+                });
         }
+
+        let previewTimeout = null;
+        function setPreview(axis, val) {
+            val = parseInt(val);
+            if (isNaN(val)) return;
+            
+            document.getElementById('preview-' + axis + '-slider').value = val;
+            document.getElementById('preview-' + axis + '-input').value = val;
+            
+            // clear the other input visually
+            const other = axis === 'x' ? 'y' : 'x';
+            document.getElementById('preview-' + other + '-input').value = '';
+            
+            if (previewTimeout) clearTimeout(previewTimeout);
+            previewTimeout = setTimeout(() => {
+                fetch('/preview_calibration', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({axis: axis, val: val})
+                });
+            }, 100);
+        }
+
+        function adjustPreview(axis, delta) {
+            let current = parseInt(document.getElementById('preview-' + axis + '-input').value) || 0;
+            let max = axis === 'x' ? 800 : 600;
+            let newVal = Math.max(0, Math.min(max, current + delta));
+            setPreview(axis, newVal);
+        }
+
+        function clearPreview() {
+            document.getElementById('preview-x-input').value = '';
+            document.getElementById('preview-y-input').value = '';
+            fetch('/preview_calibration', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({axis: '', val: ''})
+            });
+        }
+
         function loadHardware() {
             fetch('/get_hardware').then(r => r.json()).then(data => {
                 const list = document.getElementById('hardware-list');
@@ -972,26 +1131,8 @@
         }
 
         // Initialize hardware data on load
-        loadHardware();
+        loadHardware(); loadBotSettings();
     </script>
-
-    <div class="card">
-        <h2>Hardware Calibration (Dead Pixels)</h2>
-        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-            <input type="number" id="dead-x-input" placeholder="Dead X coord" class="task-input">
-            <button onclick="addDeadLine('x')" class="add-btn">Add X Line</button>
-        </div>
-        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-            <input type="number" id="dead-y-input" placeholder="Dead Y coord" class="task-input">
-            <button onclick="addDeadLine('y')" class="add-btn">Add Y Line</button>
-        </div>
-        <div style="margin-bottom: 15px;">
-            <button onclick="clearHardware()" style="padding: 10px; background: #e74c3c; color: white; border: none; border-radius: 6px; cursor: pointer;">Clear All</button>
-        </div>
-        <div id="hardware-list" style="font-family: monospace; background: #f8f9fa; padding: 10px; border-radius: 6px;">
-            Loading...
-        </div>
-    </div>
 </body>
 
 </html>
