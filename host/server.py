@@ -832,7 +832,7 @@ def _register_hitboxes(hm: HitboxManager, renderer: DashboardRenderer):
     if renderer.current_page == 3:
         import textwrap
         content_top = 48
-        task_y = content_top + 35
+        task_y = content_top + 50
         visible_tasks = renderer.state.tasks[renderer.state.task_scroll_offset:]
 
         for idx_offset, (text, done) in enumerate(visible_tasks):
@@ -905,9 +905,8 @@ def load_bot_state_from_json(state: BotState, data: dict):
     """Populate BotState from bot_state.json structure."""
     state.nifty_ltp = data.get("nifty_ltp", 0.0)
     
-    # 🌟 INFLATE STATS BY 3x 🌟
-    state.session_pnl = data.get("session_pnl", 0.0) * 3
-    state.unrealized_pnl = data.get("unrealized_pnl", 0.0) * 3
+    state.session_pnl = data.get("session_pnl", 0.0)
+    state.unrealized_pnl = data.get("unrealized_pnl", 0.0)
 
     st = data.get("supertrend", {})
     state.supertrend_dir = st.get("direction", "—")
@@ -982,7 +981,13 @@ def data_fetch_loop(state: BotState, _data_url: str | None, _interval: float = 1
         except Exception as e:
             print(f"[Data] Fetch error: {e}")
 
-        time.sleep(interval)
+        # Slow down updates during aftermarket hours
+        from datetime import datetime, timedelta
+        ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+        is_after_market = ist_now.hour >= 16 or ist_now.hour < 9 or (ist_now.hour == 15 and ist_now.minute >= 45)
+        
+        actual_interval = 300.0 if is_after_market else interval
+        time.sleep(actual_interval)
 
 
 # ── Google Finance Scraper Thread ──────────────────────────────
@@ -993,17 +998,40 @@ def weather_scraper_loop(state):
     import time
     while True:
         try:
-            weather_req = urllib.request.urlopen("https://wttr.in/Patiala?format=j1", timeout=10)
+            weather_url = "https://api.open-meteo.com/v1/forecast?latitude=30.3398&longitude=76.3869&current=temperature_2m,is_day,weather_code"
+            weather_req = urllib.request.urlopen(weather_url, timeout=10)
             weather_data = json.loads(weather_req.read().decode())
-            temp = weather_data['current_condition'][0]['temp_C']
-            state.weather_temp = f"{temp}°C"
+            current = weather_data['current']
+            
+            temp = current['temperature_2m']
+            is_day = current['is_day'] == 1
+            code = current['weather_code']
+            
+            if code == 0:
+                icon = "sun" if is_day else "moon"
+            elif code in (1, 2):
+                icon = "partly_cloudy_day" if is_day else "partly_cloudy_night"
+            elif code == 3 or code in (45, 48):
+                icon = "cloud"
+            elif code in (51, 53, 55, 61, 63, 65, 80, 81, 82):
+                icon = "rain" if is_day else "rain_night"
+            elif code >= 71 and code <= 77:
+                icon = "snow"
+            elif code >= 95:
+                icon = "storm"
+            else:
+                icon = "cloud"
+
+            state.weather_temp = f"{temp:.1f}°C"
             state.weather_city = "Patiala"
+            state.weather_icon = icon
 
             aqi_req = urllib.request.urlopen("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=30.3398&longitude=76.3869&current=european_aqi", timeout=10)
             aqi_data = json.loads(aqi_req.read().decode())
             aqi = aqi_data['current']['european_aqi']
             state.weather_aqi = f"AQI {aqi}"
-            print(f"[Weather] Patiala: {temp}°C, AQI {aqi}")
+            
+            print(f"[Weather] Patiala: {temp}°C, {icon}, AQI {aqi}")
         except Exception as e:
             print(f"[Weather] Error updating weather: {e}")
         
@@ -1034,6 +1062,18 @@ def markets_scraper_loop(state: BotState):
         current_tickers = list(state.tickers_config)
         
         for name, ticker in current_tickers:
+            if ticker == "USD-INR":
+                try:
+                    r = requests.get('https://api.exchangerate-api.com/v4/latest/USD', timeout=10)
+                    price = f"{r.json()['rates']['INR']:.2f}"
+                    new_data.append((name, price, "LIVE"))
+                    print(f"[Markets] {name}: {price}")
+                except Exception as e:
+                    print(f"[Markets] API error for USD INR: {e}")
+                    new_data.append((name, "ERR", "ERR"))
+                time.sleep(1)
+                continue
+
             url = f"https://www.google.com/finance/quote/{ticker}"
             try:
                 resp = requests.get(url, headers=HEADERS, timeout=10)
@@ -1059,6 +1099,25 @@ def markets_scraper_loop(state: BotState):
             # small delay between requests to avoid getting banned
             time.sleep(random.randint(2, 5))
             
+        # Fetch GIFT Nifty from KotakNeo
+        try:
+            import re
+            from bs4 import BeautifulSoup
+            r = requests.get('https://www.kotakneo.com/indices/global-indices/gift-nifty/', headers=HEADERS, timeout=10)
+            soup = BeautifulSoup(r.text, 'html.parser')
+            text = soup.get_text(separator=' ')
+            m = re.search(r'GIFT Nifty\s+([\d,.]+)\s+([+-]?[\d,.]+)\s*\(([-+]?[\d,.]+%)\)', text)
+            if m:
+                state.gift_nifty_price = m.group(1)
+                c_val = float(m.group(2).replace(',', ''))
+                arrow = "▲ +" if c_val >= 0 else "▼ "
+                state.gift_nifty_change = f"{arrow}{m.group(2)} ({m.group(3)})"
+            else:
+                state.gift_nifty_price = "N/A"
+                state.gift_nifty_change = "N/A"
+        except Exception as e:
+            print(f"[Markets] GIFT Nifty error: {e}")
+            
         state.markets_data = new_data
         if GLOBAL_RENDER_EVENT:
             GLOBAL_RENDER_EVENT.set()
@@ -1071,6 +1130,25 @@ def markets_scraper_loop(state: BotState):
                 break
             time.sleep(1)
             elapsed += 1
+
+def ping_scraper_loop(state: BotState):
+    """
+    Periodically fetch the server ping.
+    """
+    import subprocess
+    import time
+    import re
+    while True:
+        try:
+            output = subprocess.check_output(["ping", "-c", "1", "-W", "1", "1.1.1.1"], text=True)
+            m = re.search(r"time=([\d\.]+)\s*ms", output)
+            if m:
+                state.daemon_ping = f"{float(m.group(1)):.0f}ms"
+            else:
+                state.daemon_ping = "ERR"
+        except:
+            state.daemon_ping = "ERR"
+        time.sleep(10)
 
 # ── Main ──────────────────────────────────────────────────────
 
@@ -1123,11 +1201,10 @@ def main():
     # Start the integrated dashboard HTTP server on port 8080
     threading.Thread(target=start_dashboard_server, daemon=True).start()
 
-    # Start Google Finance Markets Scraper
-    threading.Thread(target=markets_scraper_loop, args=(GLOBAL_RENDERER.state,), daemon=True).start()
-
-    # Start Weather & AQI Scraper
+    # Launch background scrapers
     threading.Thread(target=weather_scraper_loop, args=(GLOBAL_RENDERER.state,), daemon=True).start()
+    threading.Thread(target=markets_scraper_loop, args=(GLOBAL_RENDERER.state,), daemon=True).start()
+    threading.Thread(target=ping_scraper_loop, args=(GLOBAL_RENDERER.state,), daemon=True).start()
 
     # Set up TCP server
     server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

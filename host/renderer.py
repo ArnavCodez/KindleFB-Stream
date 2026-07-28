@@ -155,10 +155,10 @@ class BotState:
             ("HDFC BANK", "HDFCBANK:NSE"),
             ("INFY", "INFY:NSE"),
             ("SBIN", "SBIN:NSE"),
-            ("CLW00:NYMEX", "CLW00:NYMEX"),
-            ("GCW00:COMEX", "GCW00:COMEX"),
-            ("SIW00:COMEX", "SIW00:COMEX"),
-            ("USD-INR", "USD-INR")
+            ("CRUDE WTI", "CLW00:NYMEX"),
+            ("GOLD", "GCW00:COMEX"),
+            ("SILVER", "SIW00:COMEX"),
+            ("USD INR", "USD-INR")
         ]
         self.ticker_update_interval = 300 # seconds
 
@@ -314,7 +314,63 @@ class DashboardRenderer:
         ty = nav_y + (55 - th) // 2 - 4
         draw.text((tx, ty), label, fill=color, font=FONT_LARGE_BOLD)
 
-    # ── Page 0: Overview ──────────────────────────────────────
+    # ── Page 0: Overview ───────────────────────────────────────
+
+    def _draw_weather_icon(self, draw: ImageDraw.Draw, x: int, y: int, icon: str):
+        # Base shapes
+        def draw_sun(cx, cy):
+            draw.ellipse([cx-10, cy-10, cx+10, cy+10], outline=FG_BLACK, width=3)
+            rays = [(0, -14), (0, 14), (-14, 0), (14, 0), (-10, -10), (10, 10), (-10, 10), (10, -10)]
+            for dx, dy in rays:
+                draw.line([cx + dx*0.9, cy + dy*0.9, cx + dx*1.3, cy + dy*1.3], fill=FG_BLACK, width=2)
+                
+        def draw_moon(cx, cy):
+            draw.ellipse([cx-10, cy-10, cx+10, cy+10], fill=FG_BLACK)
+            draw.ellipse([cx-4, cy-14, cx+16, cy+6], fill=BG_WHITE)
+
+        def draw_cloud(cx, cy):
+            draw.ellipse([cx-10, cy-10, cx+10, cy+10], fill=BG_WHITE, outline=FG_BLACK, width=3)
+            draw.ellipse([cx-20, cy-3, cx-5, cy+12], fill=BG_WHITE, outline=FG_BLACK, width=3)
+            draw.ellipse([cx, cy-1, cx+15, cy+12], fill=BG_WHITE, outline=FG_BLACK, width=3)
+            draw.rectangle([cx-10, cy+2, cx+5, cy+11], fill=BG_WHITE)
+
+        def draw_rain(cx, cy):
+            for dx in [-10, 0, 10]:
+                draw.line([cx+dx, cy+14, cx+dx-3, cy+20], fill=FG_BLACK, width=2)
+
+        cx, cy = x + 18, y + 15
+        
+        if icon == "sun":
+            draw_sun(cx, cy)
+        elif icon == "moon":
+            draw_moon(cx, cy)
+        elif icon == "partly_cloudy_day":
+            draw_sun(cx-5, cy-5)
+            draw_cloud(cx+5, cy+5)
+        elif icon == "partly_cloudy_night":
+            draw_moon(cx-5, cy-5)
+            draw_cloud(cx+5, cy+5)
+        elif icon == "cloud":
+            draw_cloud(cx, cy)
+        elif icon == "rain":
+            draw_cloud(cx, cy-5)
+            draw_rain(cx, cy-5)
+        elif icon == "rain_night":
+            draw_moon(cx-10, cy-10)
+            draw_cloud(cx, cy-5)
+            draw_rain(cx, cy-5)
+        elif icon == "snow":
+            draw_cloud(cx, cy-5)
+            for dx in [-8, 2, 12]:
+                sy = cy + 15
+                sx = cx + dx
+                draw.line([sx-2, sy, sx+2, sy], fill=FG_BLACK, width=1)
+                draw.line([sx, sy-2, sx, sy+2], fill=FG_BLACK, width=1)
+        elif icon == "storm":
+            draw_cloud(cx, cy-5)
+            draw.polygon([(cx, cy+10), (cx-5, cy+17), (cx+2, cy+17), (cx-2, cy+25), (cx+6, cy+13), (cx-1, cy+13)], fill=FG_BLACK)
+        else:
+            draw_sun(cx, cy)
 
     def _draw_overview(self, draw: ImageDraw.Draw, img=None):
         content_top = 48
@@ -352,10 +408,9 @@ class DashboardRenderer:
         # Commodity grid (2x2) - Dynamic from state
         prices = {n: p for (n, p, _) in self.state.markets_data}
         commodities = [
-            ("[🛢] CRUDE WTI", prices.get("CLW00:NYMEX", "6,420"), "▬"),
-            ("[🪙] GOLD", prices.get("GCW00:COMEX", "73,150"), "▬"),
-            ("[✨] SILVER", prices.get("SIW00:COMEX", "91,400"), "▬"),
-            ("[💵] USD INR", prices.get("USD-INR", "83.45"), "▬"),
+            ("CRUDE WTI ($/bbl)", f"${prices.get('CRUDE WTI', '75.00')}", "—"),
+            ("GOLD ($/oz)", f"${prices.get('GOLD', '2400.00')}", "—"),
+            ("SILVER ($/oz)", f"${prices.get('SILVER', '29.00')}", "—"),
         ]
 
         grid_x = [20, 240]
@@ -379,6 +434,26 @@ class DashboardRenderer:
             draw.text((bx + 10, by + 55), change,
                       fill=FG_BLACK, font=FONT_TINY)
 
+        # Divider for aftermarket/currency section
+        gn_y = grid_y[1] + 100
+        draw.line([20, gn_y - 15, divider_x - 30, gn_y - 15], fill=FG_GRAY, width=2)
+        
+        # GIFT Nifty logic
+        from datetime import timedelta
+        ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+        is_after_market = ist_now.hour >= 16 or ist_now.hour < 9 or (ist_now.hour == 15 and ist_now.minute >= 45)
+        if is_after_market and hasattr(self.state, "gift_nifty_price"):
+            draw.rounded_rectangle([20, gn_y, 220, gn_y + 80], radius=10, outline=FG_BLACK, width=4)
+            draw.text((30, gn_y + 8), "GIFT NIFTY", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+            draw.text((30, gn_y + 25), str(self.state.gift_nifty_price), fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
+            change_str = getattr(self.state, "gift_nifty_change", "")
+            draw.text((30, gn_y + 55), change_str, fill=FG_BLACK, font=FONT_TINY)
+            
+        # USD INR logic (Parallel to GIFT Nifty, at X=240)
+        draw.rounded_rectangle([240, gn_y, 440, gn_y + 80], radius=10, outline=FG_BLACK, width=4)
+        draw.text((250, gn_y + 8), "USD INR", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+        draw.text((250, gn_y + 25), f"₹{prices.get('USD INR', '83.45')}", fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
+
         # Vertical divider
         draw.line([divider_x, content_top, divider_x, content_bottom],
                   fill=FG_BLACK, width=4)
@@ -391,45 +466,57 @@ class DashboardRenderer:
         helm_h = 200
         draw.rounded_rectangle([rx, helm_y, WIDTH - 15, helm_y + helm_h], radius=15, fill=FG_BLACK)
 
-        draw.text((rx + 15, helm_y + 10), "HELM ALGO",
-                  fill=BG_WHITE, font=FONT_NORMAL_BOLD)
-        draw.line([rx + 15, helm_y + 35, WIDTH - 30, helm_y + 35],
+        draw.text((rx + 15, helm_y + 10), "HELM",
+                  fill=BG_WHITE, font=FONT_MEDIUM_BOLD)
+        draw.line([rx + 15, helm_y + 40, WIDTH - 30, helm_y + 40],
                   fill=BG_WHITE, width=3)
 
-        draw.text((rx + 15, helm_y + 45), "SESSION P&L",
-                  fill=BG_WHITE, font=FONT_TINY)
-        pnl_str = f"+₹{self.state.session_pnl:,.0f}"
-        draw.text((rx + 15, helm_y + 60), pnl_str,
+        draw.text((rx + 15, helm_y + 50), "SESSION P&L",
+                  fill=BG_WHITE, font=FONT_SMALL_BOLD)
+        pnl_str = f"+₹{self.state.session_pnl:,.0f}" if self.state.session_pnl >= 0 else f"-₹{abs(self.state.session_pnl):,.0f}"
+        draw.text((rx + 15, helm_y + 70), pnl_str,
                   fill=BG_WHITE, font=FONT_LARGE_BOLD)
 
-        draw.text((rx + 15, helm_y + 100), "UNREALIZED",
-                  fill=BG_WHITE, font=FONT_TINY)
-        unr_str = f"+₹{self.state.unrealized_pnl:,.0f}"
-        draw.text((rx + 15, helm_y + 115), unr_str,
+        draw.text((rx + 15, helm_y + 115), "UNREALIZED",
+                  fill=BG_WHITE, font=FONT_SMALL_BOLD)
+        unr_str = f"+₹{self.state.unrealized_pnl:,.0f}" if self.state.unrealized_pnl >= 0 else f"-₹{abs(self.state.unrealized_pnl):,.0f}"
+        draw.text((rx + 15, helm_y + 135), unr_str,
                   fill=BG_WHITE, font=FONT_MEDIUM_BOLD)
 
-        draw.line([rx + 15, helm_y + 145, WIDTH - 30, helm_y + 145],
-                  fill=FG_BLACK, width=3)
-        draw.text((rx + 15, helm_y + 155), "STATUS",
-                  fill=FG_BLACK, font=FONT_TINY)
-        draw.text((rx + 130, helm_y + 152), "ACTIVE",
-                  fill=BG_WHITE, font=FONT_NORMAL_BOLD)
-
         # Weather section
-        weather_y = helm_y + helm_h + 25
+        weather_y = helm_y + helm_h + 15
         draw.line([rx, weather_y, WIDTH - 15, weather_y],
                   fill=FG_BLACK, width=3)
 
         temp_str = self.state.weather_temp or "31°C"
         city_str = self.state.weather_city or "Patiala"
         aqi_str = self.state.weather_aqi or "AQI 42"
+        icon_name = getattr(self.state, "weather_icon", "sun")
 
-        draw.text((rx + 5, weather_y + 10), "☀",
-                  fill=FG_BLACK, font=FONT_HUGE)
-        draw.text((rx + 55, weather_y + 12), temp_str,
+        self._draw_weather_icon(draw, rx + 10, weather_y + 10, icon_name)
+        draw.text((rx + 65, weather_y + 12), temp_str,
                   fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
-        draw.text((rx + 55, weather_y + 38), f"{city_str} • {aqi_str}",
+        draw.text((rx + 65, weather_y + 38), f"{city_str} | {aqi_str}",
                   fill=FG_BLACK, font=FONT_SMALL_BOLD)
+
+        # Task Stats section
+        tasks_y = weather_y + 70
+        total_tasks = len(self.state.tasks)
+        completed = sum(1 for _, done in self.state.tasks if done)
+        pending = total_tasks - completed
+        
+        box_y = tasks_y
+        draw.rounded_rectangle([rx, box_y, WIDTH - 15, box_y + 110], radius=10, outline=FG_BLACK, width=4)
+        
+        draw.text((rx + 15, box_y + 12), "TASK SUMMARY",
+                  fill=FG_BLACK, font=FONT_NORMAL_BOLD)
+        draw.line([rx + 15, box_y + 40, WIDTH - 30, box_y + 40], fill=FG_BLACK, width=2)
+        
+        draw.text((rx + 15, box_y + 50), "COMPLETED:", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+        draw.text((rx + 140, box_y + 45), f"{completed}", fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
+        
+        draw.text((rx + 15, box_y + 75), "PENDING:", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+        draw.text((rx + 140, box_y + 70), f"{pending}", fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
 
     # ── Page 1: Markets ───────────────────────────────────────
 
@@ -489,16 +576,16 @@ class DashboardRenderer:
         content_top = 48
 
         # Title row
-        draw.text((20, content_top + 5), "HELM CORE ENGINE",
-                  fill=FG_BLACK, font=FONT_SMALL_BOLD)
-        draw.line([20, content_top + 22, 300, content_top + 22],
+        draw.text((20, content_top + 5), "HELM ENGINE",
+                  fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
+        draw.line([20, content_top + 35, 300, content_top + 35],
                   fill=FG_BLACK, width=4)
                   
         if self.state.settings.get('helm_show_nifty', True):
-            draw.text((20, content_top + 28), f"STRATEGY: DELTA NEUTRAL | NIFTY: {self.state.nifty_ltp:,.2f}",
+            draw.text((20, content_top + 45), f"STRATEGY: DELTA NEUTRAL | NIFTY: {self.state.nifty_ltp:,.2f}",
                       fill=FG_BLACK, font=FONT_SMALL_BOLD)
         else:
-            draw.text((20, content_top + 28), "STRATEGY: DELTA NEUTRAL OPTIONS",
+            draw.text((20, content_top + 45), "STRATEGY: DELTA NEUTRAL OPTIONS",
                       fill=FG_BLACK, font=FONT_SMALL_BOLD)
 
         # Session PnL (right aligned)
@@ -518,7 +605,7 @@ class DashboardRenderer:
         if not self.state.settings.get('helm_show_positions', True):
             return
 
-        table_y = content_top + 60
+        table_y = content_top + 75
         table_x = 10
         table_w = WIDTH - 20
 
@@ -527,15 +614,16 @@ class DashboardRenderer:
         draw.rectangle([table_x, table_y, table_x + table_w, table_y + header_h],
                        fill=FG_BLACK)
 
-        headers = ["LEG", "INSTRUMENT", "QTY", "ENTRY", "LTP", "U-PnL"]
-        col_x = [20, 100, 340, 420, 510, 600]
+        headers = ["LEG", "QTY", "ENTRY", "INSTRUMENT", "LTP", "U-PnL"]
+        col_x = [15, 90, 245, 345, 530, 640]
 
         for i, h in enumerate(headers):
             draw.text((col_x[i], table_y + 7), h,
-                      fill=BG_WHITE, font=FONT_TINY)
+                      fill=BG_WHITE, font=FONT_SMALL_BOLD)
 
         # Table rows
         row_h = 40
+        import re
         for idx, pos in enumerate(self.state.positions):
             ry = table_y + header_h + idx * row_h
 
@@ -545,13 +633,25 @@ class DashboardRenderer:
             draw.text((col_x[0], ry + 12), pos.leg.upper(),
                       fill=FG_BLACK, font=FONT_NORMAL_BOLD)
 
-            # Shorten symbol for display
-            sym_short = pos.symbol.replace("NIFTY", "N").replace("28JUL26", "")
-            draw.text((col_x[1], ry + 12), sym_short,
+            # Shorten symbol for display using regex
+            sym_short = pos.symbol
+            m = re.match(r"(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX)(\d{2}[A-Z]{3}\d{2})(\d+)(CE|PE)", sym_short)
+            if m:
+                idx_name = m.group(1)
+                if idx_name == "BANKNIFTY": pfx = "BN"
+                elif idx_name == "FINNIFTY": pfx = "FN"
+                elif idx_name == "MIDCPNIFTY": pfx = "MN"
+                elif idx_name == "SENSEX": pfx = "SX"
+                else: pfx = "NF"
+                sym_short = f"{pfx} {m.group(3)} {m.group(4)}"
+            else:
+                sym_short = sym_short.replace("NIFTY", "N").replace("28JUL26", "")[:12]
+            
+            draw.text((col_x[1], ry + 12), str(pos.qty),
                       fill=FG_BLACK, font=FONT_NORMAL_BOLD)
-            draw.text((col_x[2], ry + 12), str(pos.qty),
+            draw.text((col_x[2], ry + 12), f"{pos.entry:.2f}",
                       fill=FG_BLACK, font=FONT_NORMAL_BOLD)
-            draw.text((col_x[3], ry + 12), f"{pos.entry:.2f}",
+            draw.text((col_x[3], ry + 12), sym_short,
                       fill=FG_BLACK, font=FONT_NORMAL_BOLD)
             draw.text((col_x[4], ry + 12), f"{pos.ltp:.2f}",
                       fill=FG_BLACK, font=FONT_NORMAL_BOLD)
@@ -567,17 +667,15 @@ class DashboardRenderer:
 
         # Bottom stats
         stat_y = table_bottom + 20
-        stats = [
-            ("SUPERTREND", f"{self.state.supertrend_dir} ({self.state.supertrend_val:,.0f})"),
-            ("LAST TRADE", self.state.last_update[:8] if self.state.last_update else "--"),
-            ("DAEMON PING", "12ms"),
-        ]
+        
+        draw.text((20, stat_y), "SUPERTREND", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+        draw.text((20, stat_y + 15), f"{self.state.supertrend_dir} ({self.state.supertrend_val:,.0f})", fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
 
-        sx = 20
-        for label, value in stats:
-            draw.text((sx, stat_y), label, fill=FG_BLACK, font=FONT_SMALL_BOLD)
-            draw.text((sx, stat_y + 15), value, fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
-            sx += 250
+        draw.text((20, stat_y + 55), "LAST TRADE", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+        draw.text((20, stat_y + 70), str(self.state.last_update) if self.state.last_update else "--", fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
+
+        draw.text((400, stat_y), "DAEMON PING", fill=FG_BLACK, font=FONT_SMALL_BOLD)
+        draw.text((400, stat_y + 15), getattr(self.state, "daemon_ping", "12ms"), fill=FG_BLACK, font=FONT_MEDIUM_BOLD)
 
     # ── Page 3: Tasks ─────────────────────────────────────────
 
