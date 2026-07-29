@@ -258,11 +258,12 @@ class DashboardRenderer:
         draw.text((20, 10), self.state.date_str, fill=FG_BLACK, font=FONT_SMALL_BOLD)
 
         # Right: status indicators
+        kindle_str = "KINDLE: OK" if getattr(self.state, 'kindle_connected', False) else "KINDLE: OFF"
         net_str = "NET: OK" if self.state.wifi_ok else "NET: --"
         bat_str = f"BAT: {self.state.battery}%" if self.state.battery >= 0 else "BAT: --"
         time_str = self.state.time_str
 
-        right_text = f"{net_str}    {bat_str}    {time_str}"
+        right_text = f"{kindle_str}    {net_str}    {bat_str}    {time_str}"
         bbox = draw.textbbox((0, 0), right_text, font=FONT_SMALL_BOLD)
         tw = bbox[2] - bbox[0]
         draw.text((WIDTH - tw - 20, 10), right_text, fill=FG_BLACK, font=FONT_SMALL_BOLD)
@@ -709,9 +710,17 @@ class DashboardRenderer:
             border_color = FG_BLACK
             text_color = FG_BLACK
 
-            lines = textwrap.wrap(text, width=45)
+            lines = textwrap.wrap(text, width=37)
             line_height = 40
             box_height = max(70, len(lines) * line_height + 20)
+
+            if task_y + box_height > HEIGHT - 75:
+                # Down button
+                if idx_offset > 0:
+                    down_btn = [680, HEIGHT - 150, 740, HEIGHT - 90]
+                    draw.rectangle(down_btn, fill=BG_WHITE, outline=FG_BLACK, width=4)
+                    draw.polygon([(695, HEIGHT - 135), (725, HEIGHT - 135), (710, HEIGHT - 110)], fill=FG_BLACK)
+                break
 
             # Draw task first! (Pillow handles clipping automatically if it goes off-screen)
             draw.rectangle([20, task_y, 760, task_y + box_height],
@@ -735,13 +744,6 @@ class DashboardRenderer:
                 text_y += line_height
 
             task_y += box_height + 15
-            
-            if task_y > HEIGHT - 90:
-                # Down button
-                down_btn = [680, HEIGHT - 150, 740, HEIGHT - 90]
-                draw.rectangle(down_btn, fill=BG_WHITE, outline=FG_BLACK, width=4)
-                draw.polygon([(695, HEIGHT - 135), (725, HEIGHT - 135), (710, HEIGHT - 110)], fill=FG_BLACK)
-                break
 
     def _draw_apps(self, draw: ImageDraw.Draw):
         self._draw_header(draw)

@@ -101,6 +101,7 @@ def load_tasks():
             if os.path.exists(TASKS_FILE):
                 with open(TASKS_FILE, 'r') as f:
                     GLOBAL_RENDERER.state.tasks = json.load(f)
+                    GLOBAL_RENDERER.state.tasks.sort(key=lambda x: x[1])
         except Exception as e:
             print(f"Error loading tasks: {e}")
 
@@ -298,6 +299,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 task_text = data.get('task', '').strip()
                 if task_text and GLOBAL_RENDERER:
                     GLOBAL_RENDERER.state.tasks.append((task_text, False))
+                    GLOBAL_RENDERER.state.tasks.sort(key=lambda x: x[1])
                     save_tasks()
                     print(f"[Web] Added task: {task_text}")
                 if GLOBAL_RENDER_EVENT:
@@ -860,6 +862,7 @@ def _register_hitboxes(hm: HitboxManager, renderer: DashboardRenderer):
                     if task_idx < len(renderer.state.tasks):
                         t, d = renderer.state.tasks[task_idx]
                         renderer.state.tasks[task_idx] = (t, not d)
+                        renderer.state.tasks.sort(key=lambda x: x[1])
                         save_tasks()
                         print(f"[TASK] Toggled task {task_idx}: done={not d}")
                 return handler
@@ -1231,10 +1234,19 @@ def main():
             def client_runner():
                 global GLOBAL_KINDLE_CONNECTED
                 GLOBAL_KINDLE_CONNECTED = True
+                if GLOBAL_RENDERER:
+                    GLOBAL_RENDERER.state.kindle_connected = True
+                if GLOBAL_RENDER_EVENT: GLOBAL_RENDER_EVENT.set()
                 try:
                     client.run()
+                except (ConnectionResetError, BrokenPipeError):
+                    pass
                 finally:
                     GLOBAL_KINDLE_CONNECTED = False
+                    if GLOBAL_RENDERER:
+                        GLOBAL_RENDERER.state.kindle_connected = False
+                    if GLOBAL_RENDER_EVENT: GLOBAL_RENDER_EVENT.set()
+                    print(f"[Server] Kindle {addr} disconnected")
                     
             # Run the client loop in a thread so main can accept new connections
             client_thread = threading.Thread(
