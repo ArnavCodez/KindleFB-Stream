@@ -1092,6 +1092,19 @@ def markets_scraper_loop(state: BotState):
                     price = div.text.strip().replace('₹', '').replace('$', '')
                     new_data.append((name, price, "LIVE"))
                     print(f"[Markets] {name}: {price}")
+
+                    if "NIFTY" in name.upper() and "50" in name:
+                        try:
+                            state.nifty_ltp = float(price.replace(',', ''))
+                            # Attempt to get the change
+                            import re
+                            full_text = div.parent.parent.parent.text.encode('ascii', 'ignore').decode()
+                            m = re.search(r'([+-]?[\d.]+)%\(([-+]?[\d,.]+)\)', full_text)
+                            if m:
+                                state.nifty_change_pct = float(m.group(1))
+                                state.nifty_change = float(m.group(2).replace(',', ''))
+                        except Exception as e:
+                            print(f"[Markets] Error parsing NIFTY 50 details: {e}")
                 else:
                     print(f"[Markets] Could not find price for {name}")
                     new_data.append((name, "N/A", "ERR"))
