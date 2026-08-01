@@ -58,7 +58,7 @@ FORCE_FULL_REFRESH = False
 GLOBAL_RENDERER = None
 GLOBAL_HITBOX_MGR = None
 GLOBAL_RENDER_EVENT = None
-GLOBAL_KINDLE_CONNECTED = False
+GLOBAL_KINDLE_CONNECTIONS = 0
 
 
 TASKS_FILE = "tasks.json"
@@ -202,7 +202,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_header('Content-Type', 'application/json')
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
-            self.wfile.write(json.dumps({"connected": GLOBAL_KINDLE_CONNECTED}).encode())
+            self.wfile.write(json.dumps({"connected": GLOBAL_KINDLE_CONNECTIONS > 0}).encode())
             return
 
         if self.path.startswith('/dashboard.png'):
@@ -1245,21 +1245,21 @@ def main():
             client = KindleConnection(conn, addr, GLOBAL_RENDERER, GLOBAL_HITBOX_MGR)
 
             def client_runner():
-                global GLOBAL_KINDLE_CONNECTED
-                GLOBAL_KINDLE_CONNECTED = True
+                global GLOBAL_KINDLE_CONNECTIONS
+                GLOBAL_KINDLE_CONNECTIONS += 1
                 if GLOBAL_RENDERER:
-                    GLOBAL_RENDERER.state.kindle_connected = True
+                    GLOBAL_RENDERER.state.kindle_connected = GLOBAL_KINDLE_CONNECTIONS > 0
                 if GLOBAL_RENDER_EVENT: GLOBAL_RENDER_EVENT.set()
                 try:
                     client.run()
                 except (ConnectionResetError, BrokenPipeError):
                     pass
                 finally:
-                    GLOBAL_KINDLE_CONNECTED = False
+                    GLOBAL_KINDLE_CONNECTIONS -= 1
                     if GLOBAL_RENDERER:
-                        GLOBAL_RENDERER.state.kindle_connected = False
+                        GLOBAL_RENDERER.state.kindle_connected = GLOBAL_KINDLE_CONNECTIONS > 0
                     if GLOBAL_RENDER_EVENT: GLOBAL_RENDER_EVENT.set()
-                    print(f"[Server] Kindle {addr} disconnected")
+                    print(f"[Server] Kindle {addr} disconnected. Active: {GLOBAL_KINDLE_CONNECTIONS}")
                     
             # Run the client loop in a thread so main can accept new connections
             client_thread = threading.Thread(
