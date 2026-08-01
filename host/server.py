@@ -26,7 +26,7 @@ import threading
 import time
 import traceback
 from datetime import datetime
-from http.server import SimpleHTTPRequestHandler, HTTPServer
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from renderer import (
     DashboardRenderer, BotState, Position,
@@ -533,7 +533,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(data).encode())
 
-class ReusableHTTPServer(HTTPServer):
+class ReusableHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 def start_dashboard_server():
