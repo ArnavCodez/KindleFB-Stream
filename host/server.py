@@ -967,7 +967,7 @@ def data_fetch_loop(state: BotState, _data_url: str | None, _interval: float = 1
     import urllib.request
 
     while True:
-        data_url = state.settings.get('helm_url', 'http://15.206.68.18:6620/Live_Data/bot_state.json')
+        data_url = state.settings.get('helm_url', 'http://15.207.111.49:6620/Live_Data/bot_state.json')
         interval = state.settings.get('helm_interval', 10.0)
         
         if not data_url:

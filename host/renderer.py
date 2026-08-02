@@ -133,7 +133,7 @@ class BotState:
         # Tasks
         self.tasks: list[tuple[str, bool]] = []
         self.settings = {
-            'helm_url': 'http://15.206.68.18:6620/Live_Data/bot_state.json',
+            'helm_url': 'http://15.207.111.49:6620/Live_Data/bot_state.json',
             'helm_interval': 10.0,
             'helm_show_nifty': True,
             'helm_show_pnl': True,
