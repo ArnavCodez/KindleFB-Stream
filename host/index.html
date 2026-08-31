@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KindleFB-Stream — Control Panel</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <style>
         :root {
             --bg-primary: #0a0a0f;
@@ -25,6 +26,7 @@
             --success: #22c55e;
             --success-dim: rgba(34, 197, 94, 0.15);
             --warning: #f59e0b;
+            --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
         }
 
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -34,178 +36,276 @@
             background: var(--bg-primary);
             color: var(--text-primary);
             min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
         }
+
+        ::selection { background: var(--accent-dim); }
 
         /* ── Top Navigation Bar ─────────────────────────── */
         .topbar {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 16px 32px;
+            gap: 16px;
+            padding: 14px 28px;
             border-bottom: 1px solid var(--border);
             background: var(--bg-secondary);
             position: sticky;
             top: 0;
             z-index: 100;
-            backdrop-filter: blur(12px);
         }
-        .topbar-left {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
+        .topbar-left { display: flex; align-items: center; gap: 12px; }
         .topbar-logo {
             width: 28px; height: 28px;
             background: var(--accent);
-            border-radius: 6px;
+            border-radius: 7px;
             display: flex; align-items: center; justify-content: center;
             font-weight: 700; font-size: 14px; color: #fff;
         }
-        .topbar-title {
-            font-size: 16px; font-weight: 600;
-            letter-spacing: -0.3px;
-        }
+        .topbar-title { font-size: 16px; font-weight: 600; letter-spacing: -0.3px; }
         .topbar-title span { color: var(--text-muted); font-weight: 400; }
+        .topbar-right { display: flex; align-items: center; gap: 10px; }
+
+        /* Device status pill */
+        .device-pill {
+            display: flex; align-items: center; gap: 8px;
+            padding: 6px 12px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--bg-card);
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
+        .device-pill .dot {
+            width: 7px; height: 7px; border-radius: 50%;
+            background: var(--text-muted);
+            flex-shrink: 0;
+        }
+        .device-pill.online { color: var(--success); border-color: rgba(34,197,94,0.35); }
+        .device-pill.online .dot { background: var(--success); animation: pulse 2s infinite; }
+        .device-pill.offline { color: var(--text-secondary); }
+        .device-pill.offline .dot { background: var(--text-muted); }
+        .device-pill.error { color: var(--danger); border-color: rgba(239,68,68,0.35); }
+        .device-pill.error .dot { background: var(--danger); }
+        @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.35; } }
 
         /* ── Tab Navigation ─────────────────────────────── */
         .tabs {
             display: flex;
-            gap: 4px;
-            padding: 0 32px;
+            gap: 2px;
+            padding: 0 28px;
             background: var(--bg-secondary);
             border-bottom: 1px solid var(--border);
+            overflow-x: auto;
+            scrollbar-width: none;
         }
+        .tabs::-webkit-scrollbar { display: none; }
         .tab {
-            padding: 12px 20px;
+            padding: 12px 18px;
             font-size: 13px;
             font-weight: 500;
             color: var(--text-secondary);
             cursor: pointer;
             border-bottom: 2px solid transparent;
-            transition: all 0.2s;
+            transition: color .15s, border-color .15s;
             user-select: none;
+            white-space: nowrap;
+            display: flex; align-items: center; gap: 8px;
         }
         .tab:hover { color: var(--text-primary); }
-        .tab.active {
-            color: var(--accent);
-            border-bottom-color: var(--accent);
+        .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+        .tab kbd {
+            font-family: var(--mono);
+            font-size: 10px;
+            padding: 1px 5px;
+            border-radius: 4px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
         }
+        .tab.active kbd { border-color: var(--accent-dim); color: var(--accent); }
 
         /* ── Tab Content ────────────────────────────────── */
         .tab-content { display: none; }
-        .tab-content.active { display: block; }
+        .tab-content.active { display: block; animation: fadeIn .18s ease; }
+        @keyframes fadeIn { from { opacity:0; transform: translateY(3px); } to { opacity:1; transform:none; } }
 
         /* ── Screen Tab ─────────────────────────────────── */
         .screen-section {
-            padding: 32px;
+            padding: 24px;
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 20px;
+            gap: 14px;
         }
+        .screen-stage { width: 100%; max-width: 860px; display: flex; flex-direction: column; gap: 12px; }
         .kindle-frame {
             border: 3px solid var(--border);
             border-radius: 12px;
             overflow: hidden;
             background: #fff;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.05);
-            width: 800px;
-            height: 600px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.04);
+            width: 100%;
+            aspect-ratio: 4 / 3;
             position: relative;
-            transition: box-shadow 0.3s;
+            transition: box-shadow .3s, border-color .3s;
+            cursor: crosshair;
         }
         .kindle-frame:hover {
-            box-shadow: 0 20px 60px rgba(108, 99, 255, 0.15), 0 0 0 1px rgba(108, 99, 255, 0.2);
+            border-color: rgba(108,99,255,0.4);
+            box-shadow: 0 20px 60px rgba(108,99,255,0.14), 0 0 0 1px rgba(108,99,255,0.2);
         }
         .kindle-frame img {
             width: 100%; height: 100%;
             object-fit: contain;
             image-rendering: pixelated;
+            display: block;
         }
-        .screen-controls {
+        #hitbox-overlay {
+            position: absolute; inset: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity .2s;
+        }
+        #hitbox-overlay.visible { opacity: 1; }
+
+        /* click ripple */
+        .tap-ripple {
+            position: absolute;
+            width: 26px; height: 26px;
+            margin: -13px 0 0 -13px;
+            border-radius: 50%;
+            border: 2px solid var(--accent);
+            background: var(--accent-dim);
+            pointer-events: none;
+            animation: ripple .55s ease-out forwards;
+            z-index: 6;
+        }
+        @keyframes ripple {
+            from { transform: scale(.3); opacity: 1; }
+            to   { transform: scale(2.4); opacity: 0; }
+        }
+
+        /* offline badge — non-blocking, corner only */
+        .offline-badge {
+            position: absolute;
+            top: 10px; left: 10px;
+            display: flex; align-items: center; gap: 7px;
+            padding: 6px 11px;
+            border-radius: 8px;
+            background: rgba(10,10,15,0.86);
+            backdrop-filter: blur(6px);
+            border: 1px solid rgba(239,68,68,0.4);
+            color: #fff;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: .2px;
+            z-index: 8;
+            opacity: 0;
+            transform: translateY(-4px);
+            transition: opacity .25s, transform .25s;
+            pointer-events: none;
+        }
+        .offline-badge.active { opacity: 1; transform: none; }
+        .offline-badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
+
+        /* toolbar under the screen */
+        .screen-toolbar {
             display: flex;
-            justify-content: space-between;
             align-items: center;
-            width: 800px;
+            justify-content: space-between;
+            gap: 14px;
+            flex-wrap: wrap;
+            padding: 12px 14px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
         }
-        .screen-status {
+        .toolbar-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .toolbar-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+        .coord-readout {
+            font-family: var(--mono);
             font-size: 12px;
             color: var(--text-muted);
-            display: flex;
-            align-items: center;
-            gap: 8px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 5px 9px;
+            min-width: 104px;
+            text-align: center;
+            letter-spacing: .3px;
         }
-        .status-dot {
-            width: 6px; height: 6px;
-            background: var(--success);
-            border-radius: 50%;
-            animation: pulse 2s infinite;
-        }
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.4; }
-        }
+        .coord-readout.hot { color: var(--accent); border-color: var(--accent-dim); }
 
-        .disconnected-overlay {
+        /* toggle switch */
+        .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+        .switch input { display: none; }
+        .switch .track {
+            width: 34px; height: 19px;
+            border-radius: 999px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            position: relative;
+            transition: background .18s, border-color .18s;
+            flex-shrink: 0;
+        }
+        .switch .track::after {
+            content: "";
             position: absolute;
-            top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(0,0,0,0.8);
-            backdrop-filter: blur(4px);
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            color: white;
-            font-size: 20px;
-            font-weight: 500;
-            z-index: 10;
-            opacity: 0;
-            pointer-events: none;
-            transition: opacity 0.3s;
+            top: 2px; left: 2px;
+            width: 13px; height: 13px;
+            border-radius: 50%;
+            background: var(--text-muted);
+            transition: transform .18s, background .18s;
         }
-        .disconnected-overlay.active {
-            opacity: 1;
-            pointer-events: auto;
-        }
+        .switch input:checked + .track { background: var(--accent-dim); border-color: var(--accent); }
+        .switch input:checked + .track::after { transform: translateX(15px); background: var(--accent); }
+        .switch:hover .track { border-color: var(--border-focus); }
 
-        /* ── Tasks Tab ──────────────────────────────────── */
-        .tasks-section {
-            max-width: 720px;
-            margin: 0 auto;
-            padding: 32px;
+        select.mini {
+            padding: 6px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 12px;
+            outline: none;
+            cursor: pointer;
         }
+        select.mini:focus { border-color: var(--border-focus); }
+
+        /* ── Generic section ────────────────────────────── */
+        .tasks-section { max-width: 760px; margin: 0 auto; padding: 28px 24px 60px; }
         .tasks-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 24px;
-        }
-        .tasks-header h2 {
-            font-size: 22px;
-            font-weight: 600;
-            letter-spacing: -0.5px;
-        }
-        .tasks-stats {
-            display: flex;
             gap: 16px;
-            font-size: 12px;
-            color: var(--text-secondary);
+            flex-wrap: wrap;
+            margin-bottom: 22px;
         }
-        .tasks-stats .stat-num {
-            font-weight: 700;
-            color: var(--text-primary);
-            font-size: 14px;
+        .tasks-header h2 { font-size: 21px; font-weight: 600; letter-spacing: -0.4px; }
+        .tasks-stats { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); align-items: center; }
+        .tasks-stats .stat-num { font-weight: 700; color: var(--text-primary); font-size: 14px; }
+        .panel {
+            background: var(--bg-card);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
         }
+        .field-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; display: block; font-weight: 500; }
+        .hint { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
 
-        /* Add Task Form */
-        .task-add-form {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 24px;
-        }
+        /* Forms */
+        .task-add-form { display: flex; gap: 10px; margin-bottom: 22px; flex-wrap: wrap; }
         .task-input {
             flex: 1;
-            padding: 12px 16px;
+            min-width: 140px;
+            padding: 11px 15px;
             border-radius: 10px;
             border: 1px solid var(--border);
             background: var(--bg-card);
@@ -213,126 +313,75 @@
             font-family: inherit;
             font-size: 14px;
             outline: none;
-            transition: border-color 0.2s, box-shadow 0.2s;
+            transition: border-color .18s, box-shadow .18s;
         }
-        .task-input:focus {
-            border-color: var(--border-focus);
-            box-shadow: 0 0 0 3px var(--accent-dim);
-        }
+        .task-input:focus { border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-dim); }
         .task-input::placeholder { color: var(--text-muted); }
 
         /* Buttons */
         .btn {
-            padding: 10px 20px;
+            padding: 10px 18px;
             border-radius: 10px;
             border: none;
             font-family: inherit;
             font-size: 13px;
             font-weight: 600;
             cursor: pointer;
-            transition: all 0.15s;
+            transition: background .15s, transform .1s, color .15s, border-color .15s;
             display: inline-flex;
             align-items: center;
             gap: 6px;
+            white-space: nowrap;
         }
-        .btn-accent {
-            background: var(--accent);
-            color: #fff;
-        }
-        .btn-accent:hover { background: var(--accent-hover); transform: translateY(-1px); }
-        .btn-danger {
-            background: transparent;
-            color: var(--danger);
-            border: 1px solid rgba(239, 68, 68, 0.3);
-        }
-        .btn-danger:hover { background: rgba(239, 68, 68, 0.1); }
-        .btn-ghost {
-            background: transparent;
-            color: var(--text-secondary);
-            padding: 6px 10px;
-        }
-        .btn-ghost:hover { background: var(--bg-card-hover); color: var(--text-primary); }
-        .btn-sm { padding: 6px 12px; font-size: 12px; border-radius: 6px; }
+        .btn:active { transform: translateY(1px); }
+        .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+        .btn-accent { background: var(--accent); color: #fff; }
+        .btn-accent:hover:not(:disabled) { background: var(--accent-hover); }
+        .btn-danger { background: transparent; color: var(--danger); border: 1px solid rgba(239,68,68,0.3); }
+        .btn-danger:hover:not(:disabled) { background: rgba(239,68,68,0.1); }
+        .btn-ghost { background: transparent; color: var(--text-secondary); padding: 7px 11px; border: 1px solid transparent; }
+        .btn-ghost:hover:not(:disabled) { background: var(--bg-card-hover); color: var(--text-primary); }
+        .btn-outline { background: var(--bg-secondary); color: var(--text-secondary); border: 1px solid var(--border); }
+        .btn-outline:hover:not(:disabled) { color: var(--text-primary); border-color: var(--border-focus); }
+        .btn-sm { padding: 6px 12px; font-size: 12px; border-radius: 7px; }
 
-        /* Task List */
-        .task-list {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
+        /* Lists */
+        .task-list { display: flex; flex-direction: column; gap: 6px; }
         .task-item {
             display: flex;
             align-items: center;
             gap: 14px;
-            padding: 14px 16px;
+            padding: 13px 15px;
             background: var(--bg-card);
             border: 1px solid var(--border);
             border-radius: 10px;
-            transition: all 0.15s;
-            cursor: default;
+            transition: background .15s, border-color .15s, opacity .15s;
         }
-        .task-item:hover {
-            background: var(--bg-card-hover);
-            border-color: var(--border-focus);
-        }
-        .task-item.done {
-            opacity: 0.5;
-        }
-        .task-item.done .task-text {
-            text-decoration: line-through;
-            color: var(--text-muted);
-        }
+        .task-item:hover { background: var(--bg-card-hover); border-color: var(--border-focus); }
+        .task-item.done { opacity: .45; }
+        .task-item.done .task-text { text-decoration: line-through; color: var(--text-muted); }
 
-        /* Custom Checkbox */
         .task-checkbox {
             width: 22px; height: 22px;
             border-radius: 6px;
             border: 2px solid var(--border);
             cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
+            display: flex; align-items: center; justify-content: center;
             flex-shrink: 0;
-            transition: all 0.15s;
+            transition: background .15s, border-color .15s;
         }
         .task-checkbox:hover { border-color: var(--accent); }
-        .task-checkbox.checked {
-            background: var(--accent);
-            border-color: var(--accent);
-        }
-        .task-checkbox.checked::after {
-            content: "✓";
-            color: #fff;
-            font-size: 13px;
-            font-weight: 700;
-        }
+        .task-checkbox.checked { background: var(--accent); border-color: var(--accent); }
+        .task-checkbox.checked::after { content: "✓"; color: #fff; font-size: 13px; font-weight: 700; }
 
-        .task-text {
-            flex: 1;
-            font-size: 14px;
-            line-height: 1.4;
-        }
+        .task-text { flex: 1; font-size: 14px; line-height: 1.45; word-break: break-word; }
+        .task-actions { display: flex; gap: 4px; opacity: 0; transition: opacity .15s; }
+        .task-item:hover .task-actions,
+        .task-item:focus-within .task-actions { opacity: 1; }
 
-        .task-actions {
-            display: flex;
-            gap: 4px;
-            opacity: 0;
-            transition: opacity 0.15s;
-        }
-        .task-item:hover .task-actions { opacity: 1; }
+        .task-empty { text-align: center; padding: 56px 20px; color: var(--text-muted); }
+        .task-empty-icon { font-size: 44px; margin-bottom: 12px; opacity: .3; }
 
-        .task-empty {
-            text-align: center;
-            padding: 60px 20px;
-            color: var(--text-muted);
-        }
-        .task-empty-icon {
-            font-size: 48px;
-            margin-bottom: 12px;
-            opacity: 0.3;
-        }
-
-        /* Edit mode */
         .task-edit-input {
             flex: 1;
             padding: 6px 10px;
@@ -345,6 +394,98 @@
             outline: none;
             box-shadow: 0 0 0 3px var(--accent-dim);
         }
+
+        .ticker-price {
+            font-family: var(--mono);
+            font-weight: 500;
+            font-size: 14px;
+            color: var(--accent);
+            margin-right: 12px;
+            white-space: nowrap;
+        }
+        .ticker-price.stale { color: var(--text-muted); }
+        .ticker-price.err { color: var(--danger); }
+
+        /* Photo tab */
+        .photo-stack { display: flex; flex-direction: column; gap: 16px; }
+        .radio-row { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+        .radio-row label { display: flex; align-items: center; gap: 7px; cursor: pointer; font-weight: 500; }
+        #photo-canvas-container {
+            width: 100%;
+            border: 2px dashed var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+            background: #000;
+            display: flex; justify-content: center; align-items: center;
+            position: relative;
+            margin-inline: auto;
+        }
+        #photo-canvas { width: 100%; height: auto; cursor: grab; display: block; touch-action: none; }
+        input[type="file"] {
+            padding: 10px;
+            background: var(--bg-secondary);
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 13px;
+        }
+        input[type="range"] { accent-color: var(--accent); }
+        input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
+
+        /* Calibration */
+        .calib-row { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
+        .calib-axis { width: 18px; text-align: center; font-weight: 700; font-family: var(--mono); color: var(--accent); flex-shrink: 0; }
+        .mono-box {
+            font-family: var(--mono);
+            font-size: 13px;
+            background: var(--bg-secondary);
+            padding: 14px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            line-height: 1.7;
+        }
+        .divider { border-top: 1px dashed var(--border); margin: 22px 0; }
+
+        /* Toasts */
+        #toasts {
+            position: fixed;
+            right: 20px; bottom: 20px;
+            display: flex; flex-direction: column-reverse; gap: 8px;
+            z-index: 999;
+            pointer-events: none;
+        }
+        .toast {
+            display: flex; align-items: center; gap: 10px;
+            padding: 11px 15px;
+            border-radius: 10px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            box-shadow: 0 10px 30px rgba(0,0,0,.5);
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-primary);
+            max-width: 340px;
+            animation: toastIn .22s ease;
+            pointer-events: auto;
+        }
+        .toast.ok    { border-color: rgba(34,197,94,.45); }
+        .toast.err   { border-color: rgba(239,68,68,.45); }
+        .toast .ic { font-size: 14px; flex-shrink: 0; }
+        .toast.leaving { animation: toastOut .2s ease forwards; }
+        @keyframes toastIn { from { opacity:0; transform: translateX(14px); } to { opacity:1; transform:none; } }
+        @keyframes toastOut { to { opacity:0; transform: translateX(14px); } }
+
+        @media (max-width: 720px) {
+            .topbar { padding: 12px 16px; }
+            .topbar-title span { display: none; }
+            .tabs { padding: 0 12px; }
+            .tab kbd { display: none; }
+            .tasks-section { padding: 20px 14px 50px; }
+            .screen-section { padding: 14px; }
+        }
     </style>
 </head>
 <body>
@@ -354,39 +495,65 @@
             <div class="topbar-logo">K</div>
             <div class="topbar-title">KindleFB-Stream <span>Control Panel</span></div>
         </div>
-        <div style="display: flex; gap: 10px;">
+        <div class="topbar-right">
+            <div id="device-pill" class="device-pill offline">
+                <span class="dot"></span>
+                <span id="device-pill-text">Connecting…</span>
+            </div>
             <button class="btn btn-danger btn-sm" onclick="rebootKindle()">⏻ Restart Kindle</button>
         </div>
     </div>
 
     <!-- Tab Navigation -->
     <div class="tabs">
-        <div class="tab active" data-tab="screen">Screen Mirror</div>
-        <div class="tab" data-tab="tickers">Tickers</div>
-        <div class="tab" data-tab="tasks">Tasks</div>
-        <div class="tab" data-tab="photo">Photo</div>
-        <div class="tab" data-tab="helm">HELM</div>
-        <div class="tab" data-tab="calibration">Calibration</div>
+        <div class="tab active" data-tab="screen">Screen Mirror <kbd>1</kbd></div>
+        <div class="tab" data-tab="tickers">Tickers <kbd>2</kbd></div>
+        <div class="tab" data-tab="tasks">Tasks <kbd>3</kbd></div>
+        <div class="tab" data-tab="photo">Photo <kbd>4</kbd></div>
+        <div class="tab" data-tab="helm">HELM <kbd>5</kbd></div>
+        <div class="tab" data-tab="calibration">Calibration <kbd>6</kbd></div>
     </div>
 
     <!-- Screen Mirror Tab -->
     <div id="tab-screen" class="tab-content active">
         <div class="screen-section">
-            <div class="kindle-frame" style="cursor: crosshair;">
-                <img id="kindle-screen" src="dashboard.png" alt="Waiting for render..." onclick="handleImgClick(event)" />
-                <svg id="hitbox-overlay" viewBox="0 0 800 600" preserveAspectRatio="none" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;"></svg>
-                <div id="disconnected-overlay" class="disconnected-overlay">
-                    <div style="font-size: 32px; margin-bottom: 12px;">🔌</div>
-                    <div>Kindle Disconnected</div>
-                    <div style="font-size: 14px; color: #888; margin-top: 8px;">Waiting for device to connect...</div>
+            <div class="screen-stage">
+                <div class="kindle-frame" id="kindle-frame">
+                    <img id="kindle-screen" src="dashboard.png" alt="Waiting for render…" />
+                    <svg id="hitbox-overlay" viewBox="0 0 800 600" preserveAspectRatio="none"></svg>
+                    <div id="offline-badge" class="offline-badge">
+                        <span class="dot"></span> KINDLE OFFLINE · PREVIEW ONLY
+                    </div>
                 </div>
-            </div>
-            <div class="screen-controls">
-                <div class="screen-status">
-                    <div class="status-dot"></div>
-                    Live mirroring · 1 Hz refresh
+
+                <div class="screen-toolbar">
+                    <div class="toolbar-group">
+                        <label class="switch" title="Show the tappable regions the server currently has registered">
+                            <input type="checkbox" id="toggle-hitboxes">
+                            <span class="track"></span>
+                            Hitboxes
+                        </label>
+                        <button class="btn btn-outline btn-sm" id="toggle-dark"
+                                title="Invert the rendered frame. The server exposes no way to read the current mode, so this is a flip, not a state.">
+                            ◐ Invert display
+                        </button>
+                    </div>
+                    <div class="toolbar-group">
+                        <span class="toolbar-label">Refresh</span>
+                        <select class="mini" id="refresh-rate">
+                            <option value="500">0.5 s</option>
+                            <option value="1000" selected>1 s</option>
+                            <option value="2000">2 s</option>
+                            <option value="5000">5 s</option>
+                            <option value="0">Paused</option>
+                        </select>
+                        <button class="btn btn-outline btn-sm" onclick="refreshNow()" title="Fetch a fresh render immediately">↻ Now</button>
+                        <div class="coord-readout" id="coord-readout">— , —</div>
+                    </div>
                 </div>
-                <span style="font-size: 12px; color: var(--text-muted);">Click to interact · 800×600</span>
+                <div class="hint" style="text-align:center;">
+                    Click anywhere on the screen to send a tap to the server — the Kindle and this mirror share one UI state.
+                </div>
             </div>
         </div>
     </div>
@@ -396,30 +563,31 @@
         <div class="tasks-section">
             <div class="tasks-header">
                 <h2>Market Tickers</h2>
-                <div class="tasks-stats" style="display: flex; align-items: center; gap: 15px;">
-                    <div style="font-size: 13px; color: var(--text-muted);">Fetches live prices from Google Finance</div>
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span style="font-size: 13px; color: var(--text-muted);">Update Interval:</span>
-                        <select id="ticker-interval" class="task-input" style="width: auto; padding: 4px 8px;" onchange="setTickerInterval(this.value)">
-                            <option value="60">1 Minute</option>
-                            <option value="300">5 Minutes</option>
-                            <option value="900">15 Minutes</option>
-                            <option value="1800">30 Minutes</option>
-                            <option value="3600">1 Hour</option>
+                <div class="tasks-stats">
+                    <span class="hint">Scraped from Google Finance</span>
+                    <span style="display:flex; align-items:center; gap:8px;">
+                        <span class="toolbar-label">Interval</span>
+                        <select id="ticker-interval" class="mini" onchange="setTickerInterval(this.value)">
+                            <option value="60">1 minute</option>
+                            <option value="300">5 minutes</option>
+                            <option value="900">15 minutes</option>
+                            <option value="1800">30 minutes</option>
+                            <option value="3600">1 hour</option>
                         </select>
-                    </div>
+                    </span>
                 </div>
             </div>
 
             <form class="task-add-form" onsubmit="addTicker(event)">
-                <input type="text" id="new-ticker-name" class="task-input" placeholder="Display Name (e.g. SENSEX)" autocomplete="off" style="width: 30%;">
+                <input type="text" id="new-ticker-name" class="task-input" placeholder="Display name (e.g. SENSEX)" autocomplete="off" style="flex:0 1 220px;">
                 <input type="text" id="new-ticker-symbol" class="task-input" placeholder="Symbol (e.g. INDEXBOM:SENSEX)" autocomplete="off">
                 <button type="submit" class="btn btn-accent">+ Add</button>
             </form>
 
-            <div id="ticker-list" class="task-list">
-                <!-- Tickers rendered dynamically -->
-            </div>
+            <div id="ticker-list" class="task-list"></div>
+            <p class="hint" style="margin-top:14px;">
+                Prices refresh on the server's own schedule, so a new ticker shows <span style="font-family:var(--mono);">…</span> until the next scrape completes.
+            </p>
         </div>
     </div>
 
@@ -440,9 +608,7 @@
                 <button type="submit" class="btn btn-accent">+ Add</button>
             </form>
 
-            <div id="task-list" class="task-list">
-                <!-- Tasks rendered dynamically -->
-            </div>
+            <div id="task-list" class="task-list"></div>
         </div>
     </div>
 
@@ -450,30 +616,26 @@
     <div id="tab-photo" class="tab-content">
         <div class="tasks-section">
             <div class="tasks-header">
-                <h2>Photo Upload & Crop</h2>
-                <div class="tasks-stats">
-                    <div style="font-size: 13px; color: var(--text-muted);">Crop and grayscale images for your Kindle</div>
-                </div>
+                <h2>Photo Frame</h2>
+                <div class="tasks-stats"><span class="hint">Crop and grayscale an image for the e-ink panel</span></div>
             </div>
-            <div class="tasks-container" style="display: flex; flex-direction: column; gap: 15px; background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--border);">
-                <input type="file" id="photo-input" accept="image/*" style="padding: 10px; background: var(--bg-secondary); border-radius: 8px; border: 1px solid var(--border); color: var(--text-primary); cursor: pointer;" />
-                <div style="display: flex; gap: 20px; align-items: center;">
-                    <label style="font-size: 14px; font-weight: 500;">
-                        <input type="radio" name="photo-orientation" value="landscape" checked onchange="updateOrientation()"> Landscape
+            <div class="panel photo-stack">
+                <input type="file" id="photo-input" accept="image/*" />
+                <div class="radio-row">
+                    <label><input type="radio" name="photo-orientation" value="landscape" checked onchange="updateOrientation()"> Landscape</label>
+                    <label><input type="radio" name="photo-orientation" value="portrait" onchange="updateOrientation()"> Portrait</label>
+                </div>
+                <div class="radio-row">
+                    <label style="font-weight:500;">Zoom
+                        <input type="range" id="photo-zoom" min="0.1" max="5" step="0.05" value="1" disabled style="width:200px; vertical-align:middle; margin-left:10px;">
                     </label>
-                    <label style="font-size: 14px; font-weight: 500;">
-                        <input type="radio" name="photo-orientation" value="portrait" onchange="updateOrientation()"> Portrait
-                    </label>
+                    <span class="hint">Drag the image to pan</span>
                 </div>
-                <div style="display: flex; gap: 20px; align-items: center;">
-                    <label style="font-size: 14px; font-weight: 500;">Zoom: <input type="range" id="photo-zoom" min="0.1" max="5" step="0.05" value="1" disabled style="width: 200px; vertical-align: middle; margin-left: 10px;"></label>
-                    <span style="color: var(--text-muted); font-size: 13px;">Drag image on canvas to pan</span>
+                <div id="photo-canvas-container">
+                    <canvas id="photo-canvas" width="800" height="600"></canvas>
                 </div>
-                <div id="photo-canvas-container" style="width: 100%; max-width: 800px; border: 2px dashed var(--border); border-radius: 8px; overflow: hidden; background: #000; display: flex; justify-content: center; align-items: center; position: relative;">
-                    <!-- The canvas internal size is 800x600, but styled to be responsive -->
-                    <canvas id="photo-canvas" width="800" height="600" style="width: 100%; height: auto; cursor: grab; display: block;"></canvas>
-                </div>
-                <button class="btn btn-accent" id="photo-upload-btn" onclick="uploadPhoto()" disabled style="align-self: flex-start; padding: 12px 24px;">Upload to Kindle</button>
+                <button class="btn btn-accent" id="photo-upload-btn" onclick="uploadPhoto()" disabled style="align-self:flex-start; padding:12px 24px;">Upload to Kindle</button>
+                <p class="hint">Uploading switches the device to the full-screen photo page. Tap the screen to come back.</p>
             </div>
         </div>
     </div>
@@ -483,33 +645,33 @@
         <div class="tasks-section">
             <div class="tasks-header">
                 <h2>HELM Configuration</h2>
-                <div class="tasks-stats">
-                    <div style="font-size: 13px; color: var(--text-muted);">Configure algorithmic data streaming</div>
-                </div>
+                <div class="tasks-stats"><span class="hint">Where the algo box publishes its state</span></div>
             </div>
-            <div class="tasks-container" style="background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--border);">
-                <div style="display: flex; flex-direction: column; gap: 15px; margin-bottom: 20px;">
+            <div class="panel">
+                <div style="display:flex; flex-direction:column; gap:16px; margin-bottom:20px;">
                     <div>
-                        <label style="font-size: 12px; color: var(--text-secondary); margin-bottom: 5px; display: block;">Data Source URL</label>
-                        <input type="text" id="helm-url" placeholder="HELM Data URL" class="task-input" style="width: 100%;">
+                        <label class="field-label" for="helm-url">Data source URL</label>
+                        <input type="text" id="helm-url" placeholder="http://…/bot_state.json" class="task-input" style="width:100%;">
                     </div>
                     <div>
-                        <label style="font-size: 12px; color: var(--text-secondary); margin-bottom: 5px; display: block;">Polling Interval (in seconds)</label>
-                        <input type="number" id="helm-interval" placeholder="10.0" class="task-input" style="width: 200px;">
+                        <label class="field-label" for="helm-interval">Polling interval (seconds)</label>
+                        <input type="number" id="helm-interval" placeholder="10" min="1" step="0.5" class="task-input" style="width:200px; flex:0 0 auto;">
+                        <p class="hint" style="margin-top:6px;">Automatically drops to 300 s outside market hours.</p>
                     </div>
                 </div>
-                <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; border-top: 1px solid var(--border); padding-top: 15px;">
-                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-                        <input type="checkbox" id="helm-show-nifty" class="task-checkbox"> Show NIFTY LTP
+                <div class="divider"></div>
+                <div style="display:flex; flex-direction:column; gap:12px; margin-bottom:20px;">
+                    <label style="display:flex; align-items:center; gap:9px; cursor:pointer; font-size:14px;">
+                        <input type="checkbox" id="helm-show-nifty"> Show NIFTY LTP
                     </label>
-                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-                        <input type="checkbox" id="helm-show-pnl" class="task-checkbox"> Show Session PnL
+                    <label style="display:flex; align-items:center; gap:9px; cursor:pointer; font-size:14px;">
+                        <input type="checkbox" id="helm-show-pnl"> Show session P&amp;L
                     </label>
-                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-                        <input type="checkbox" id="helm-show-positions" class="task-checkbox"> Show Positions Table
+                    <label style="display:flex; align-items:center; gap:9px; cursor:pointer; font-size:14px;">
+                        <input type="checkbox" id="helm-show-positions"> Show positions table
                     </label>
                 </div>
-                <button class="btn btn-accent" onclick="saveBotSettings()">Save HELM Settings</button>
+                <button class="btn btn-accent" onclick="saveBotSettings()">Save HELM settings</button>
             </div>
         </div>
     </div>
@@ -519,227 +681,368 @@
         <div class="tasks-section">
             <div class="tasks-header">
                 <h2>Hardware Calibration</h2>
-                <div class="tasks-stats">
-                    <div style="font-size: 13px; color: var(--text-muted);">Fix dead pixel lines on the e-ink screen</div>
-                </div>
+                <div class="tasks-stats"><span class="hint">Shift the image past dead rows and columns</span></div>
             </div>
-            <div class="tasks-container" style="background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--border);">
-                
-                <div style="margin-bottom: 25px; padding-bottom: 25px; border-bottom: 1px dashed var(--border);">
-                    <h3 style="margin-top: 0; font-size: 14px; margin-bottom: 15px;">Preview Line / Find Coordinate</h3>
-                    <div style="display: flex; flex-direction: column; gap: 15px;">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="width: 20px; text-align: center; font-weight: bold;">X</span>
-                            <input type="range" id="preview-x-slider" min="0" max="800" value="0" style="flex: 1;" oninput="setPreview('x', this.value)">
-                            <button class="btn btn-secondary btn-sm" style="padding: 2px 8px;" onclick="adjustPreview('x', -1)">-</button>
-                            <input type="number" id="preview-x-input" class="task-input" style="width: 60px; text-align: center; padding: 4px;" oninput="setPreview('x', this.value)" placeholder="0">
-                            <button class="btn btn-secondary btn-sm" style="padding: 2px 8px;" onclick="adjustPreview('x', 1)">+</button>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span style="width: 20px; text-align: center; font-weight: bold;">Y</span>
-                            <input type="range" id="preview-y-slider" min="0" max="600" value="0" style="flex: 1;" oninput="setPreview('y', this.value)">
-                            <button class="btn btn-secondary btn-sm" style="padding: 2px 8px;" onclick="adjustPreview('y', -1)">-</button>
-                            <input type="number" id="preview-y-input" class="task-input" style="width: 60px; text-align: center; padding: 4px;" oninput="setPreview('y', this.value)" placeholder="0">
-                            <button class="btn btn-secondary btn-sm" style="padding: 2px 8px;" onclick="adjustPreview('y', 1)">+</button>
-                        </div>
-                        <button class="btn btn-danger btn-sm" style="align-self: flex-start; margin-top: 5px;" onclick="clearPreview()">Hide Preview Line</button>
+            <div class="panel">
+                <h3 style="font-size:14px; margin-bottom:6px;">Find a coordinate</h3>
+                <p class="hint" style="margin-bottom:16px;">
+                    Draws a guide line on the device so you can line it up against the dead pixels. Hovering the Screen Mirror also reads out coordinates.
+                </p>
+                <div style="display:flex; flex-direction:column; gap:14px;">
+                    <div class="calib-row">
+                        <span class="calib-axis">X</span>
+                        <input type="range" id="preview-x-slider" min="0" max="800" value="0" style="flex:1;" oninput="setPreview('x', this.value)">
+                        <button class="btn btn-outline btn-sm" onclick="adjustPreview('x', -1)">−</button>
+                        <input type="number" id="preview-x-input" class="task-input" style="width:74px; flex:0 0 auto; text-align:center; padding:6px; font-family:var(--mono);" oninput="setPreview('x', this.value)" placeholder="0">
+                        <button class="btn btn-outline btn-sm" onclick="adjustPreview('x', 1)">+</button>
                     </div>
+                    <div class="calib-row">
+                        <span class="calib-axis">Y</span>
+                        <input type="range" id="preview-y-slider" min="0" max="600" value="0" style="flex:1;" oninput="setPreview('y', this.value)">
+                        <button class="btn btn-outline btn-sm" onclick="adjustPreview('y', -1)">−</button>
+                        <input type="number" id="preview-y-input" class="task-input" style="width:74px; flex:0 0 auto; text-align:center; padding:6px; font-family:var(--mono);" oninput="setPreview('y', this.value)" placeholder="0">
+                        <button class="btn btn-outline btn-sm" onclick="adjustPreview('y', 1)">+</button>
+                    </div>
+                    <button class="btn btn-ghost btn-sm" style="align-self:flex-start;" onclick="clearPreview()">Hide guide line</button>
                 </div>
 
-                <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-                    <input type="number" id="dead-x-input" placeholder="Dead X coord" class="task-input" style="width: 150px;">
-                    <button class="btn btn-accent" onclick="addDeadLine('x')">Add X Line</button>
+                <div class="divider"></div>
+
+                <h3 style="font-size:14px; margin-bottom:12px;">Dead lines</h3>
+                <div style="display:flex; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
+                    <input type="number" id="dead-x-input" placeholder="Dead X column" class="task-input" style="width:170px; flex:0 0 auto;">
+                    <button class="btn btn-accent" onclick="addDeadLine('x')">Add X line</button>
                 </div>
-                <div style="display: flex; gap: 10px; margin-bottom: 20px;">
-                    <input type="number" id="dead-y-input" placeholder="Dead Y coord" class="task-input" style="width: 150px;">
-                    <button class="btn btn-accent" onclick="addDeadLine('y')">Add Y Line</button>
+                <div style="display:flex; gap:10px; margin-bottom:18px; flex-wrap:wrap;">
+                    <input type="number" id="dead-y-input" placeholder="Dead Y row" class="task-input" style="width:170px; flex:0 0 auto;">
+                    <button class="btn btn-accent" onclick="addDeadLine('y')">Add Y line</button>
                 </div>
-                
-                <div id="hardware-list" style="font-family: monospace; background: var(--bg-secondary); padding: 15px; border-radius: 6px; border: 1px solid var(--border); margin-bottom: 15px; color: var(--text-secondary);">
-                    Loading...
-                </div>
-                <button class="btn btn-danger" onclick="clearHardware()">Clear All Dead Lines</button>
+
+                <div id="hardware-list" class="mono-box" style="margin-bottom:15px;">Loading…</div>
+                <button class="btn btn-danger" onclick="clearHardware()">Clear all dead lines</button>
             </div>
         </div>
     </div>
 
+    <div id="toasts"></div>
 
     <script>
-        // ── Tab Switching ──────────────────────────────────
-        document.querySelectorAll('.tab').forEach(tab => {
-            tab.addEventListener('click', () => {
-                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-                tab.classList.add('active');
-                document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+        "use strict";
 
-                if (tab.dataset.tab === 'tasks') fetchTasks();
-                if (tab.dataset.tab === 'tickers') fetchTickers();
-            });
+        /* ── Toasts ───────────────────────────────────────── */
+        function toast(msg, kind) {
+            const el = document.createElement('div');
+            el.className = 'toast ' + (kind || '');
+            const icon = kind === 'ok' ? '✓' : kind === 'err' ? '⚠' : 'ℹ';
+            el.innerHTML = `<span class="ic">${icon}</span><span></span>`;
+            el.lastElementChild.textContent = msg;
+            document.getElementById('toasts').appendChild(el);
+            setTimeout(() => {
+                el.classList.add('leaving');
+                setTimeout(() => el.remove(), 220);
+            }, 2800);
+        }
+
+        function escHtml(str) {
+            const d = document.createElement('div');
+            d.textContent = str == null ? '' : str;
+            return d.innerHTML;
+        }
+
+        /** POST JSON and return the parsed body (or null). Throws on network/HTTP failure. */
+        async function post(path, body) {
+            const opts = { method: 'POST' };
+            if (body !== undefined) {
+                opts.headers = { 'Content-Type': 'application/json' };
+                opts.body = JSON.stringify(body);
+            }
+            const res = await fetch(path, opts);
+            if (!res.ok) throw new Error(path + ' → HTTP ' + res.status);
+            const text = await res.text();
+            try { return text ? JSON.parse(text) : null; } catch { return null; }
+        }
+
+        /* ── Tab Switching ────────────────────────────────── */
+        const TAB_ORDER = ['screen', 'tickers', 'tasks', 'photo', 'helm', 'calibration'];
+
+        function activateTab(name) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            const pane = document.getElementById('tab-' + name);
+            if (pane) pane.classList.add('active');
+
+            if (name === 'tasks') fetchTasks();
+            if (name === 'tickers') fetchTickers();
+            if (name === 'calibration') loadHardware();
+            if (name === 'helm') loadBotSettings();
+            if (name === 'screen') refreshNow();
+        }
+
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => activateTab(tab.dataset.tab));
         });
 
-        // ── Screen Mirror ──────────────────────────────────
-        async function updateScreen() {
-            try {
-                const statRes = await fetch('/status');
-                const stat = await statRes.json();
-                
-                const overlay = document.getElementById('disconnected-overlay');
-                const statusDot = document.querySelector('.status-dot');
-                if (stat.connected) {
-                    overlay.classList.remove('active');
-                    statusDot.style.background = 'var(--success)';
-                } else {
-                    overlay.classList.add('active');
-                    statusDot.style.background = 'var(--danger)';
-                    return; // Don't fetch new images while disconnected
-                }
-            } catch (e) {
-                // Server down entirely
-                document.getElementById('disconnected-overlay').classList.add('active');
-                return;
-            }
+        document.addEventListener('keydown', e => {
+            if (e.target.matches('input, textarea, select')) return;
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            const idx = parseInt(e.key, 10) - 1;
+            if (idx >= 0 && idx < TAB_ORDER.length) activateTab(TAB_ORDER[idx]);
+        });
 
-            const img = document.getElementById('kindle-screen');
-            img.src = 'dashboard.png?t=' + Date.now();
-            
+        function isScreenTabActive() {
+            return document.getElementById('tab-screen').classList.contains('active');
+        }
+
+        /* ── Screen Mirror ────────────────────────────────── */
+        const frameEl    = document.getElementById('kindle-frame');
+        const imgEl      = document.getElementById('kindle-screen');
+        const overlayEl  = document.getElementById('hitbox-overlay');
+        const badgeEl    = document.getElementById('offline-badge');
+        const pillEl     = document.getElementById('device-pill');
+        const pillTextEl = document.getElementById('device-pill-text');
+        const coordEl    = document.getElementById('coord-readout');
+        const rateSel    = document.getElementById('refresh-rate');
+        const hitToggle  = document.getElementById('toggle-hitboxes');
+        const darkToggle = document.getElementById('toggle-dark');
+
+        let refreshMs   = parseInt(rateSel.value, 10);
+        let mirrorTimer = null;
+        let inFlight    = false;
+        let lastConnected = null;
+
+        /** Map a mouse event on the frame to 800x600 logical coordinates. */
+        function frameCoords(e) {
+            const r = frameEl.getBoundingClientRect();
+            return {
+                x: Math.max(0, Math.min(799, Math.round((e.clientX - r.left) / r.width  * 800))),
+                y: Math.max(0, Math.min(599, Math.round((e.clientY - r.top)  / r.height * 600)))
+            };
+        }
+
+        frameEl.addEventListener('mousemove', e => {
+            const { x, y } = frameCoords(e);
+            coordEl.textContent = `${x} , ${y}`;
+            coordEl.classList.add('hot');
+        });
+        frameEl.addEventListener('mouseleave', () => {
+            coordEl.textContent = '— , —';
+            coordEl.classList.remove('hot');
+        });
+
+        frameEl.addEventListener('click', async e => {
+            const { x, y } = frameCoords(e);
+
+            const r = frameEl.getBoundingClientRect();
+            const ripple = document.createElement('div');
+            ripple.className = 'tap-ripple';
+            ripple.style.left = (e.clientX - r.left) + 'px';
+            ripple.style.top  = (e.clientY - r.top) + 'px';
+            frameEl.appendChild(ripple);
+            setTimeout(() => ripple.remove(), 560);
+
+            try {
+                await post('/tap', { x, y });
+                // The server sets its render event on a tap; give it a beat, then pull the new frame.
+                setTimeout(refreshNow, 180);
+                setTimeout(refreshNow, 700);
+            } catch (err) {
+                toast('Tap failed — server unreachable', 'err');
+            }
+        });
+
+        function setDeviceState(state, text) {
+            pillEl.className = 'device-pill ' + state;
+            pillTextEl.textContent = text;
+            badgeEl.classList.toggle('active', state === 'offline');
+        }
+
+        async function drawHitboxes() {
+            if (!hitToggle.checked) { overlayEl.innerHTML = ''; return; }
             try {
                 const res = await fetch('/hitboxes');
                 if (!res.ok) return;
                 const boxes = await res.json();
-                const svg = document.getElementById('hitbox-overlay');
-                svg.innerHTML = '';
+                const NS = 'http://www.w3.org/2000/svg';
+                const frag = document.createDocumentFragment();
                 boxes.forEach(b => {
-                    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-                    rect.setAttribute("x", b.x);
-                    rect.setAttribute("y", b.y);
-                    rect.setAttribute("width", b.w);
-                    rect.setAttribute("height", b.h);
-                    rect.setAttribute("fill", "rgba(108, 99, 255, 0.15)");
-                    rect.setAttribute("stroke", "rgba(108, 99, 255, 0.6)");
-                    rect.setAttribute("stroke-width", "2");
-                    rect.setAttribute("stroke-dasharray", "4,4");
-                    
-                    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+                    const rect = document.createElementNS(NS, 'rect');
+                    rect.setAttribute('x', b.x);
+                    rect.setAttribute('y', b.y);
+                    rect.setAttribute('width', b.w);
+                    rect.setAttribute('height', b.h);
+                    rect.setAttribute('fill', 'rgba(108, 99, 255, 0.14)');
+                    rect.setAttribute('stroke', 'rgba(108, 99, 255, 0.65)');
+                    rect.setAttribute('stroke-width', '2');
+                    rect.setAttribute('stroke-dasharray', '5,4');
+                    const title = document.createElementNS(NS, 'title');
                     title.textContent = b.name;
                     rect.appendChild(title);
-                    
-                    svg.appendChild(rect);
+                    frag.appendChild(rect);
+
+                    const label = document.createElementNS(NS, 'text');
+                    label.setAttribute('x', b.x + 6);
+                    label.setAttribute('y', b.y + 16);
+                    label.setAttribute('fill', 'rgba(108, 99, 255, 0.9)');
+                    label.setAttribute('font-size', '11');
+                    label.setAttribute('font-family', 'monospace');
+                    label.textContent = b.name;
+                    frag.appendChild(label);
                 });
-            } catch (e) { console.error('Failed to fetch hitboxes', e); }
-        }
-        setInterval(updateScreen, 1000);
-        updateScreen();
-
-        function handleImgClick(e) {
-            const img = document.getElementById('kindle-screen');
-            const rect = img.getBoundingClientRect();
-            const scaleX = 800 / rect.width;
-            const scaleY = 600 / rect.height;
-            const x = Math.round((e.clientX - rect.left) * scaleX);
-            const y = Math.round((e.clientY - rect.top) * scaleY);
-
-            fetch('/tap', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ x, y })
-            }).catch(console.error);
+                overlayEl.innerHTML = '';
+                overlayEl.appendChild(frag);
+            } catch { /* transient — leave the previous overlay up */ }
         }
 
-        function rebootKindle() {
-            if (confirm('Are you sure you want to reboot the Kindle?')) {
-                fetch('/restart', { method: 'POST' })
-                    .then(() => alert('Reboot command sent!'))
-                    .catch(() => alert('Error sending reboot command.'));
+        async function updateScreen() {
+            if (inFlight) return;
+            inFlight = true;
+            try {
+                let connected = null;
+                try {
+                    const stat = await (await fetch('/status')).json();
+                    connected = !!stat.connected;
+                } catch {
+                    setDeviceState('error', 'Server unreachable');
+                    return;
+                }
+
+                if (connected !== lastConnected) {
+                    if (lastConnected !== null) {
+                        toast(connected ? 'Kindle connected' : 'Kindle disconnected', connected ? 'ok' : 'err');
+                    }
+                    lastConnected = connected;
+                }
+                setDeviceState(connected ? 'online' : 'offline', connected ? 'Kindle connected' : 'Kindle offline');
+
+                // Always pull a fresh render — the server renders with or without a device
+                // attached, so the mirror stays useful as a preview while the Kindle is off.
+                imgEl.src = 'dashboard.png?t=' + Date.now();
+                await drawHitboxes();
+            } finally {
+                inFlight = false;
             }
         }
 
-        // ── Tasks CRUD ─────────────────────────────────────
+        function refreshNow() { updateScreen(); }
+
+        function rescheduleMirror() {
+            if (mirrorTimer) { clearInterval(mirrorTimer); mirrorTimer = null; }
+            // Don't render on the server for a tab nobody is looking at.
+            if (refreshMs > 0 && !document.hidden && isScreenTabActive()) {
+                mirrorTimer = setInterval(updateScreen, refreshMs);
+            }
+        }
+
+        rateSel.addEventListener('change', () => {
+            refreshMs = parseInt(rateSel.value, 10);
+            rescheduleMirror();
+            if (refreshMs > 0) updateScreen();
+        });
+        hitToggle.addEventListener('change', () => {
+            overlayEl.classList.toggle('visible', hitToggle.checked);
+            drawHitboxes();
+        });
+        document.addEventListener('visibilitychange', rescheduleMirror);
+        document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', rescheduleMirror));
+
+        /* The server only offers a flip (/toggle_dark_mode) with no way to read the
+           current mode, so this stays a stateless action — the response tells us
+           where we landed. */
+        darkToggle.addEventListener('click', async () => {
+            darkToggle.disabled = true;
+            try {
+                const res = await post('/toggle_dark_mode');
+                const on = res && typeof res.dark_mode === 'boolean' ? res.dark_mode : null;
+                toast(on === null ? 'Display inverted' : 'Dark mode ' + (on ? 'on' : 'off'), 'ok');
+                setTimeout(refreshNow, 200);
+                setTimeout(refreshNow, 800);
+            } catch {
+                toast('Could not toggle dark mode', 'err');
+            } finally {
+                darkToggle.disabled = false;
+            }
+        });
+
+        async function rebootKindle() {
+            if (!confirm('Reboot the Kindle? It will drop the stream and restart the device.')) return;
+            try {
+                await post('/restart');
+                toast('Reboot command sent', 'ok');
+            } catch {
+                toast('Failed to send reboot command', 'err');
+            }
+        }
+
+        /* ── Tasks ────────────────────────────────────────── */
         let tasks = [];
 
         async function fetchTasks() {
             try {
-                const res = await fetch('/tasks');
-                tasks = await res.json();
+                tasks = await (await fetch('/tasks')).json();
                 renderTasks();
             } catch (e) { console.error('Failed to fetch tasks:', e); }
         }
 
         function renderTasks() {
-            const list = document.getElementById('task-list');
+            const list  = document.getElementById('task-list');
             const total = tasks.length;
-            const done = tasks.filter(t => t.done).length;
+            const done  = tasks.filter(t => t.done).length;
 
-            document.getElementById('tasks-total').textContent = total;
-            document.getElementById('tasks-done').textContent = done;
+            document.getElementById('tasks-total').textContent   = total;
+            document.getElementById('tasks-done').textContent    = done;
             document.getElementById('tasks-pending').textContent = total - done;
 
             if (total === 0) {
-                list.innerHTML = `
-                    <div class="task-empty">
+                list.innerHTML = `<div class="task-empty">
                         <div class="task-empty-icon">📋</div>
-                        <div>No tasks yet. Add one above!</div>
+                        <div>No tasks yet. Add one above.</div>
                     </div>`;
                 return;
             }
 
             list.innerHTML = tasks.map(t => `
                 <div class="task-item ${t.done ? 'done' : ''}" data-id="${t.id}">
-                    <div class="task-checkbox ${t.done ? 'checked' : ''}" onclick="toggleTask(${t.id})"></div>
+                    <div class="task-checkbox ${t.done ? 'checked' : ''}" onclick="toggleTask(${t.id})" title="Toggle"></div>
                     <span class="task-text">${escHtml(t.text)}</span>
                     <div class="task-actions">
                         <button class="btn btn-ghost btn-sm" onclick="editTask(${t.id})" title="Edit">✏️</button>
                         <button class="btn btn-ghost btn-sm" onclick="deleteTask(${t.id})" title="Delete">🗑️</button>
                     </div>
-                </div>
-            `).join('');
+                </div>`).join('');
         }
 
         async function addTask(e) {
             e.preventDefault();
             const input = document.getElementById('new-task');
-            const text = input.value.trim();
+            const text  = input.value.trim();
             if (!text) return;
-
-            await fetch('/add_task', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ task: text })
-            });
-            input.value = '';
-            fetchTasks();
+            try {
+                await post('/add_task', { task: text });
+                input.value = '';
+                fetchTasks();
+            } catch { toast('Could not add task', 'err'); }
         }
 
         async function toggleTask(id) {
-            await fetch('/toggle_task', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id })
-            });
-            fetchTasks();
+            try { await post('/toggle_task', { id }); fetchTasks(); }
+            catch { toast('Could not update task', 'err'); }
         }
 
         async function deleteTask(id) {
             const task = tasks.find(t => t.id === id);
-            if (!confirm(`Delete "${task?.text}"?`)) return;
-
-            await fetch('/delete_task', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id })
-            });
-            fetchTasks();
+            if (!confirm(`Delete "${task ? task.text : ''}"?`)) return;
+            try { await post('/delete_task', { id }); toast('Task deleted', 'ok'); fetchTasks(); }
+            catch { toast('Could not delete task', 'err'); }
         }
 
         async function editTask(id) {
             const task = tasks.find(t => t.id === id);
             if (!task) return;
 
-            const item = document.querySelector(`.task-item[data-id="${id}"]`);
-            const textEl = item.querySelector('.task-text');
+            const item      = document.querySelector(`.task-item[data-id="${id}"]`);
+            const textEl    = item.querySelector('.task-text');
             const actionsEl = item.querySelector('.task-actions');
 
-            // Replace text with input
             const input = document.createElement('input');
             input.type = 'text';
             input.className = 'task-edit-input';
@@ -748,229 +1051,186 @@
             input.focus();
             input.select();
 
-            // Replace actions with save/cancel
-            actionsEl.innerHTML = `
-                <button class="btn btn-accent btn-sm" id="save-${id}">Save</button>
-                <button class="btn btn-ghost btn-sm" id="cancel-${id}">Cancel</button>
-            `;
+            actionsEl.style.opacity = '1';
+            actionsEl.innerHTML =
+                `<button class="btn btn-accent btn-sm" id="save-${id}">Save</button>
+                 <button class="btn btn-ghost btn-sm" id="cancel-${id}">Cancel</button>`;
 
             const save = async () => {
                 const newText = input.value.trim();
                 if (newText && newText !== task.text) {
-                    await fetch('/edit_task', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ id, text: newText })
-                    });
+                    try { await post('/edit_task', { id, text: newText }); }
+                    catch { toast('Could not save task', 'err'); }
                 }
                 fetchTasks();
             };
 
             document.getElementById(`save-${id}`).addEventListener('click', save);
-            document.getElementById(`cancel-${id}`).addEventListener('click', () => fetchTasks());
+            document.getElementById(`cancel-${id}`).addEventListener('click', fetchTasks);
             input.addEventListener('keydown', e => {
-                if (e.key === 'Enter') save();
+                if (e.key === 'Enter')  save();
                 if (e.key === 'Escape') fetchTasks();
             });
         }
 
-        function escHtml(str) {
-            const d = document.createElement('div');
-            d.textContent = str;
-            return d.innerHTML;
-        }
-
-        // Auto-refresh tasks if we're on the tasks tab
-        setInterval(() => {
-            if (document.querySelector('.tab[data-tab="tasks"]').classList.contains('active')) {
-                fetchTasks();
-            }
-        }, 5000);
-
-        // Initial load
-        fetchTasks();
-        // ── Tickers ────────────────────────────────────────
+        /* ── Tickers ──────────────────────────────────────── */
         async function fetchTickers() {
             try {
-                const res = await fetch('/tickers');
-                const tickers = await res.json();
+                const tickers = await (await fetch('/tickers')).json();
                 const list = document.getElementById('ticker-list');
-                list.innerHTML = '';
-                
-                tickers.forEach(t => {
-                    const el = document.createElement('div');
-                    el.className = 'task-item';
-                    
-                    el.innerHTML = `
+
+                if (!tickers.length) {
+                    list.innerHTML = `<div class="task-empty">
+                            <div class="task-empty-icon">📈</div>
+                            <div>No tickers configured.</div>
+                        </div>`;
+                    return;
+                }
+
+                list.innerHTML = tickers.map(t => {
+                    const price = t.price == null ? '…' : String(t.price);
+                    const cls = /^(ERR|N\/A)$/i.test(price) ? 'err'
+                              : /^(\.\.\.|…|Waiting\.\.\.)$/.test(price) ? 'stale' : '';
+                    return `
+                    <div class="task-item">
                         <div class="task-text">
                             <strong>${escHtml(t.name)}</strong>
-                            <span style="color: var(--text-muted); font-size: 12px; margin-left: 8px;">${escHtml(t.symbol)}</span>
+                            <span style="color:var(--text-muted); font-size:12px; margin-left:8px; font-family:var(--mono);">${escHtml(t.symbol)}</span>
                         </div>
-                        <div style="font-weight: bold; color: var(--accent); margin-right: 15px;">
-                            ${t.price ? escHtml(t.price) : '...'}
-                        </div>
+                        <div class="ticker-price ${cls}">${escHtml(price)}</div>
                         <div class="task-actions">
                             <button class="btn btn-danger btn-sm" onclick="deleteTicker(${t.id})">Delete</button>
                         </div>
-                    `;
-                    list.appendChild(el);
-                });
-            } catch (e) {
-                console.error("Failed to fetch tickers", e);
-            }
+                    </div>`;
+                }).join('');
+            } catch (e) { console.error('Failed to fetch tickers', e); }
         }
 
         async function addTicker(e) {
             e.preventDefault();
-            const inputName = document.getElementById('new-ticker-name');
+            const inputName   = document.getElementById('new-ticker-name');
             const inputSymbol = document.getElementById('new-ticker-symbol');
-            const name = inputName.value.trim();
+            const name   = inputName.value.trim();
             const symbol = inputSymbol.value.trim();
-            if (!name || !symbol) return;
-            
+            if (!name || !symbol) { toast('Name and symbol are both required', 'err'); return; }
             try {
-                await fetch('/add_ticker', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({name, symbol})
-                });
+                await post('/add_ticker', { name, symbol });
                 inputName.value = '';
                 inputSymbol.value = '';
+                toast(`Added ${name}`, 'ok');
                 fetchTickers();
-            } catch (err) {
-                console.error(err);
-            }
+            } catch { toast('Could not add ticker', 'err'); }
         }
 
         async function deleteTicker(id) {
-            try {
-                await fetch('/delete_ticker', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({id})
-                });
-                fetchTickers();
-            } catch (err) {
-                console.error(err);
-            }
+            try { await post('/delete_ticker', { id }); toast('Ticker removed', 'ok'); fetchTickers(); }
+            catch { toast('Could not delete ticker', 'err'); }
         }
 
         async function fetchTickerInterval() {
             try {
-                const res = await fetch('/settings/ticker_interval');
-                const data = await res.json();
+                const data = await (await fetch('/settings/ticker_interval')).json();
                 document.getElementById('ticker-interval').value = data.interval;
-            } catch (err) {
-                console.error(err);
-            }
+            } catch (err) { console.error(err); }
         }
 
         async function setTickerInterval(val) {
-            try {
-                await fetch('/settings/ticker_interval', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({interval: parseInt(val)})
-                });
-            } catch (err) {
-                console.error(err);
-            }
+            try { await post('/settings/ticker_interval', { interval: parseInt(val, 10) }); toast('Interval updated', 'ok'); }
+            catch { toast('Could not set interval', 'err'); }
         }
-        
-        // Fetch initial interval
-        fetchTickerInterval();
 
-        // ── Photo Cropper ──────────────────────────────────
-        let photoImg = null;
-        let photoScale = 1;
-        let photoX = 0;
-        let photoY = 0;
-        let isDragging = false;
-        let startDragX = 0;
-        let startDragY = 0;
+        /* Refresh the visible list on a timer, but only for the tab in view. */
+        setInterval(() => {
+            if (document.hidden) return;
+            if (document.querySelector('.tab[data-tab="tasks"]').classList.contains('active')) fetchTasks();
+            if (document.querySelector('.tab[data-tab="tickers"]').classList.contains('active')) fetchTickers();
+        }, 5000);
 
-        const photoInput = document.getElementById('photo-input');
-        const photoCanvas = document.getElementById('photo-canvas');
-        const photoCtx = photoCanvas.getContext('2d', {willReadFrequently: true});
-        const photoZoom = document.getElementById('photo-zoom');
+        /* ── Photo Cropper ────────────────────────────────── */
+        let photoImg = null, photoScale = 1, photoX = 0, photoY = 0;
+        let isDragging = false, startDragX = 0, startDragY = 0;
+
+        const photoInput     = document.getElementById('photo-input');
+        const photoCanvas    = document.getElementById('photo-canvas');
+        const photoCtx       = photoCanvas.getContext('2d', { willReadFrequently: true });
+        const photoZoom      = document.getElementById('photo-zoom');
         const photoUploadBtn = document.getElementById('photo-upload-btn');
 
-        photoInput.addEventListener('change', (e) => {
-            if (e.target.files && e.target.files[0]) {
-                const reader = new FileReader();
-                reader.onload = function(ev) {
-                    photoImg = new Image();
-                    photoImg.onload = function() {
-                        const scaleX = photoCanvas.width / photoImg.width;
-                        const scaleY = photoCanvas.height / photoImg.height;
-                        photoScale = Math.max(scaleX, scaleY);
-                        photoZoom.value = photoScale;
-                        photoZoom.disabled = false;
-                        photoUploadBtn.disabled = false;
-                        
-                        photoX = (photoCanvas.width - (photoImg.width * photoScale)) / 2;
-                        photoY = (photoCanvas.height - (photoImg.height * photoScale)) / 2;
-                        drawPhotoCanvas();
-                    };
-                    photoImg.src = ev.target.result;
+        function fitPhoto() {
+            const scaleX = photoCanvas.width  / photoImg.width;
+            const scaleY = photoCanvas.height / photoImg.height;
+            photoScale = Math.max(scaleX, scaleY);
+            photoZoom.value = photoScale;
+            photoX = (photoCanvas.width  - photoImg.width  * photoScale) / 2;
+            photoY = (photoCanvas.height - photoImg.height * photoScale) / 2;
+        }
+
+        photoInput.addEventListener('change', e => {
+            if (!e.target.files || !e.target.files[0]) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+                photoImg = new Image();
+                photoImg.onload = () => {
+                    fitPhoto();
+                    photoZoom.disabled = false;
+                    photoUploadBtn.disabled = false;
+                    drawPhotoCanvas();
                 };
-                reader.readAsDataURL(e.target.files[0]);
-            }
+                photoImg.src = ev.target.result;
+            };
+            reader.readAsDataURL(e.target.files[0]);
         });
 
-        photoZoom.addEventListener('input', (e) => {
+        photoZoom.addEventListener('input', e => {
             if (!photoImg) return;
             const oldScale = photoScale;
             photoScale = parseFloat(e.target.value);
-            
-            const cx = 400; const cy = 300;
+            const cx = photoCanvas.width / 2, cy = photoCanvas.height / 2;
             photoX = cx - (cx - photoX) * (photoScale / oldScale);
             photoY = cy - (cy - photoY) * (photoScale / oldScale);
-            
             drawPhotoCanvas();
         });
 
-        photoCanvas.addEventListener('mousedown', (e) => {
+        function canvasCoords(e) {
+            const rect = photoCanvas.getBoundingClientRect();
+            return {
+                x: (e.clientX - rect.left) / rect.width  * photoCanvas.width,
+                y: (e.clientY - rect.top)  / rect.height * photoCanvas.height
+            };
+        }
+
+        photoCanvas.addEventListener('mousedown', e => {
             if (!photoImg) return;
             isDragging = true;
-            // Get mouse position relative to canvas internal coordinates
-            const rect = photoCanvas.getBoundingClientRect();
-            const scaleX = 800 / rect.width;
-            const scaleY = 600 / rect.height;
-            const mx = (e.clientX - rect.left) * scaleX;
-            const my = (e.clientY - rect.top) * scaleY;
-            
-            startDragX = mx - photoX;
-            startDragY = my - photoY;
+            const m = canvasCoords(e);
+            startDragX = m.x - photoX;
+            startDragY = m.y - photoY;
             photoCanvas.style.cursor = 'grabbing';
         });
-        photoCanvas.addEventListener('mousemove', (e) => {
+        photoCanvas.addEventListener('mousemove', e => {
             if (!isDragging || !photoImg) return;
-            const rect = photoCanvas.getBoundingClientRect();
-            const scaleX = 800 / rect.width;
-            const scaleY = 600 / rect.height;
-            const mx = (e.clientX - rect.left) * scaleX;
-            const my = (e.clientY - rect.top) * scaleY;
-            
-            photoX = mx - startDragX;
-            photoY = my - startDragY;
+            const m = canvasCoords(e);
+            photoX = m.x - startDragX;
+            photoY = m.y - startDragY;
             drawPhotoCanvas();
         });
-        window.addEventListener('mouseup', () => { isDragging = false; if (photoImg) photoCanvas.style.cursor = 'grab'; });
+        window.addEventListener('mouseup', () => {
+            isDragging = false;
+            if (photoImg) photoCanvas.style.cursor = 'grab';
+        });
 
         function drawPhotoCanvas() {
             if (!photoImg) return;
-            const w = photoCanvas.width;
-            const h = photoCanvas.height;
+            const w = photoCanvas.width, h = photoCanvas.height;
             photoCtx.fillStyle = '#ffffff';
             photoCtx.fillRect(0, 0, w, h);
             photoCtx.drawImage(photoImg, photoX, photoY, photoImg.width * photoScale, photoImg.height * photoScale);
-            
+
             const imgData = photoCtx.getImageData(0, 0, w, h);
             const data = imgData.data;
             for (let i = 0; i < data.length; i += 4) {
-                const luma = 0.2126 * data[i] + 0.7152 * data[i+1] + 0.0722 * data[i+2];
-                data[i] = data[i+1] = data[i+2] = luma;
+                const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+                data[i] = data[i + 1] = data[i + 2] = luma;
             }
             photoCtx.putImageData(imgData, 0, 0);
         }
@@ -978,161 +1238,152 @@
         function updateOrientation() {
             const isPortrait = document.querySelector('input[name="photo-orientation"]:checked').value === 'portrait';
             const container = document.getElementById('photo-canvas-container');
-            if (isPortrait) {
-                photoCanvas.width = 600;
-                photoCanvas.height = 800;
-                container.style.maxWidth = '600px';
-            } else {
-                photoCanvas.width = 800;
-                photoCanvas.height = 600;
-                container.style.maxWidth = '800px';
-            }
-            if (photoImg) {
-                // Reset scale and position
-                const scaleX = photoCanvas.width / photoImg.width;
-                const scaleY = photoCanvas.height / photoImg.height;
-                photoScale = Math.max(scaleX, scaleY);
-                photoZoom.value = photoScale;
-                photoX = (photoCanvas.width - (photoImg.width * photoScale)) / 2;
-                photoY = (photoCanvas.height - (photoImg.height * photoScale)) / 2;
-                drawPhotoCanvas();
-            }
+            // Changing canvas.width resets the 2D context, so redraw afterwards.
+            photoCanvas.width  = isPortrait ? 600 : 800;
+            photoCanvas.height = isPortrait ? 800 : 600;
+            container.style.maxWidth = isPortrait ? '600px' : '800px';
+            if (photoImg) { fitPhoto(); drawPhotoCanvas(); }
         }
 
         function uploadPhoto() {
             if (!photoImg) return;
             const isPortrait = document.querySelector('input[name="photo-orientation"]:checked').value === 'portrait';
-            
-            let b64 = '';
+
+            let b64;
             if (isPortrait) {
-                const tempCanvas = document.createElement('canvas');
-                tempCanvas.width = 800;
-                tempCanvas.height = 600;
-                const tempCtx = tempCanvas.getContext('2d');
-                // Rotate 90 degrees clockwise for Kindle
-                tempCtx.translate(800, 0);
-                tempCtx.rotate(90 * Math.PI / 180);
-                tempCtx.drawImage(photoCanvas, 0, 0);
-                b64 = tempCanvas.toDataURL('image/png');
+                // The device frame is landscape 800x600; rotate the portrait crop to match.
+                const tmp = document.createElement('canvas');
+                tmp.width = 800; tmp.height = 600;
+                const tctx = tmp.getContext('2d');
+                tctx.translate(800, 0);
+                tctx.rotate(Math.PI / 2);
+                tctx.drawImage(photoCanvas, 0, 0);
+                b64 = tmp.toDataURL('image/png');
             } else {
                 b64 = photoCanvas.toDataURL('image/png');
             }
-            
+
             photoUploadBtn.disabled = true;
-            photoUploadBtn.innerText = "Uploading...";
-            fetch('/upload_photo', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: b64 })
-            }).then(r => r.json())
-              .then(res => {
-                  alert('Photo uploaded and sent to Kindle!');
-                  photoUploadBtn.disabled = false;
-                  photoUploadBtn.innerText = "Upload to Kindle";
-              }).catch(err => {
-                  alert('Error uploading photo: ' + err);
-                  photoUploadBtn.disabled = false;
-                  photoUploadBtn.innerText = "Upload to Kindle";
-              });
+            photoUploadBtn.textContent = 'Uploading…';
+            post('/upload_photo', { image: b64 })
+                .then(() => {
+                    toast('Photo sent to Kindle', 'ok');
+                    activateTab('screen');
+                    setTimeout(refreshNow, 300);
+                })
+                .catch(err => toast('Upload failed: ' + err.message, 'err'))
+                .finally(() => {
+                    photoUploadBtn.disabled = false;
+                    photoUploadBtn.textContent = 'Upload to Kindle';
+                });
         }
 
-        
-        function loadBotSettings() {
-            fetch('/get_bot_settings').then(r => r.json()).then(data => {
-                document.getElementById('helm-url').value = data.helm_url || '';
-                document.getElementById('helm-interval').value = data.helm_interval || 10.0;
-                document.getElementById('helm-show-nifty').checked = data.helm_show_nifty !== false;
-                document.getElementById('helm-show-pnl').checked = data.helm_show_pnl !== false;
+        /* ── HELM settings ────────────────────────────────── */
+        /* NOTE: the server registers /get_bot_settings and /get_hardware inside do_POST,
+           not do_GET — these must be POSTed or they 404. */
+        async function loadBotSettings() {
+            try {
+                const data = await post('/get_bot_settings');
+                if (!data) return;
+                document.getElementById('helm-url').value      = data.helm_url || '';
+                document.getElementById('helm-interval').value = data.helm_interval != null ? data.helm_interval : 10.0;
+                document.getElementById('helm-show-nifty').checked     = data.helm_show_nifty     !== false;
+                document.getElementById('helm-show-pnl').checked       = data.helm_show_pnl       !== false;
                 document.getElementById('helm-show-positions').checked = data.helm_show_positions !== false;
-            });
+            } catch (e) {
+                toast('Could not load HELM settings', 'err');
+            }
         }
-        function saveBotSettings() {
+
+        async function saveBotSettings() {
             const data = {
-                helm_url: document.getElementById('helm-url').value,
+                helm_url:      document.getElementById('helm-url').value.trim(),
                 helm_interval: parseFloat(document.getElementById('helm-interval').value) || 10.0,
-                helm_show_nifty: document.getElementById('helm-show-nifty').checked,
-                helm_show_pnl: document.getElementById('helm-show-pnl').checked,
+                helm_show_nifty:     document.getElementById('helm-show-nifty').checked,
+                helm_show_pnl:       document.getElementById('helm-show-pnl').checked,
                 helm_show_positions: document.getElementById('helm-show-positions').checked
             };
-            fetch('/save_bot_settings', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify(data)
-            }).then(() => {
-                alert('HELM settings saved!');
-            });
+            try { await post('/save_bot_settings', data); toast('HELM settings saved', 'ok'); }
+            catch { toast('Could not save HELM settings', 'err'); }
         }
 
-        function addDeadLine(axis) {
-            const el = document.getElementById(axis === 'x' ? 'dead-x-input' : 'dead-y-input');
-            const val = parseInt(el.value);
-            if (isNaN(val)) return;
-            fetch('/add_dead', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({axis: axis, val: val})
-            }).then(() => {
-                el.value = '';
-                loadHardware(); loadBotSettings();
-            });
+        /* ── Calibration ──────────────────────────────────── */
+        async function loadHardware() {
+            try {
+                const data = await post('/get_hardware');
+                if (!data) return;
+                const list = document.getElementById('hardware-list');
+                const xs = (data.dead_x || []).slice().sort((a, b) => a - b);
+                const ys = (data.dead_y || []).slice().sort((a, b) => a - b);
+                list.innerHTML =
+                    `Dead X columns: ${xs.length ? escHtml(xs.join(', ')) : '<span style="color:var(--text-muted)">none</span>'}<br>` +
+                    `Dead Y rows: ${ys.length ? escHtml(ys.join(', ')) : '<span style="color:var(--text-muted)">none</span>'}`;
+            } catch {
+                document.getElementById('hardware-list').textContent = 'Could not load calibration data.';
+            }
         }
-        function clearHardware() {
-            fetch('/clear_hardware', { method: 'POST' })
-                .then(r => r.json())
-                .then(data => {
-                    loadHardware();
-                });
+
+        async function addDeadLine(axis) {
+            const el  = document.getElementById(axis === 'x' ? 'dead-x-input' : 'dead-y-input');
+            const val = parseInt(el.value, 10);
+            if (isNaN(val) || val < 0) { toast('Enter a coordinate first', 'err'); return; }
+            try {
+                await post('/add_dead', { axis, val });
+                el.value = '';
+                toast(`Dead ${axis.toUpperCase()} line added at ${val}`, 'ok');
+                loadHardware();
+                setTimeout(refreshNow, 150);
+            } catch { toast('Could not add dead line', 'err'); }
+        }
+
+        async function clearHardware() {
+            if (!confirm('Clear every dead-pixel correction?')) return;
+            try {
+                await post('/clear_hardware');
+                toast('Calibration cleared', 'ok');
+                loadHardware();
+                setTimeout(refreshNow, 150);
+            } catch { toast('Could not clear calibration', 'err'); }
         }
 
         let previewTimeout = null;
         function setPreview(axis, val) {
-            val = parseInt(val);
+            val = parseInt(val, 10);
             if (isNaN(val)) return;
-            
             document.getElementById('preview-' + axis + '-slider').value = val;
-            document.getElementById('preview-' + axis + '-input').value = val;
-            
-            // clear the other input visually
+            document.getElementById('preview-' + axis + '-input').value  = val;
             const other = axis === 'x' ? 'y' : 'x';
             document.getElementById('preview-' + other + '-input').value = '';
-            
+
             if (previewTimeout) clearTimeout(previewTimeout);
             previewTimeout = setTimeout(() => {
-                fetch('/preview_calibration', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({axis: axis, val: val})
-                });
+                post('/preview_calibration', { axis, val })
+                    .then(() => setTimeout(refreshNow, 120))
+                    .catch(() => {});
             }, 100);
         }
 
         function adjustPreview(axis, delta) {
-            let current = parseInt(document.getElementById('preview-' + axis + '-input').value) || 0;
-            let max = axis === 'x' ? 800 : 600;
-            let newVal = Math.max(0, Math.min(max, current + delta));
-            setPreview(axis, newVal);
+            const current = parseInt(document.getElementById('preview-' + axis + '-input').value, 10) || 0;
+            const max = axis === 'x' ? 800 : 600;
+            setPreview(axis, Math.max(0, Math.min(max, current + delta)));
         }
 
         function clearPreview() {
             document.getElementById('preview-x-input').value = '';
             document.getElementById('preview-y-input').value = '';
-            fetch('/preview_calibration', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({axis: '', val: ''})
-            });
+            post('/preview_calibration', { axis: '', val: '' })
+                .then(() => setTimeout(refreshNow, 120))
+                .catch(() => {});
         }
 
-        function loadHardware() {
-            fetch('/get_hardware').then(r => r.json()).then(data => {
-                const list = document.getElementById('hardware-list');
-                list.innerHTML = `Dead X columns: ${data.dead_x.join(', ') || 'None'}<br>Dead Y rows: ${data.dead_y.join(', ') || 'None'}`;
-            });
-        }
-
-        // Initialize hardware data on load
-        loadHardware(); loadBotSettings();
+        /* ── Boot ─────────────────────────────────────────── */
+        updateScreen();
+        rescheduleMirror();
+        fetchTasks();
+        fetchTickerInterval();
+        loadHardware();
+        loadBotSettings();
     </script>
 </body>
-
 </html>
